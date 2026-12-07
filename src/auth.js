@@ -60,8 +60,12 @@ export function newLoginCode() {
 // infer `ai_tool` for source=mcp, so this changes nothing observable today; it
 // stops the flow depending on an inference we do not own and would not notice
 // losing.
-export function buildLoginUrl(code) {
-  return `${PUBLIC_API_BASE}/auth/login?code=${encodeURIComponent(code)}&source=mcp&arrival=ai_tool`;
+// `tool` (cloudgrid#7445, cloudgrid-console#1256 B1): the AI tool the sign-in
+// came from, a slug from the API's closed list, so the Console's signed-in page
+// can say "Go back to Claude". Optional; the API drops anything it does not know.
+export function buildLoginUrl(code, tool = "") {
+  const toolParam = tool ? `&tool=${encodeURIComponent(tool)}` : "";
+  return `${PUBLIC_API_BASE}/auth/login?code=${encodeURIComponent(code)}&source=mcp&arrival=ai_tool${toolParam}`;
 }
 
 const CERT_ERROR_GUIDANCE =

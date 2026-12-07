@@ -207,15 +207,76 @@ export async function resolveGridOrAsk(ctx, { token, suppliedGrid, edition }, de
   // 403 NO_ACTIVE_ORG dead end. Field bug (2026-07-27, first-time user): the
   // model sent the user to the console to create a grid by hand. Grid creation
   // is a first-class API action (POST /api/v2/grids) — offer to do it here.
+  // cloudgrid#7445 — the result carries the platform's suggested name and the
+  // exact question to ask; without one, the text is what it was.
+  const getSuggestion = deps.fetchGridSuggestion || fetchGridSuggestion;
+  const suggestion = await getSuggestion(token).catch(() => null);
   return {
     picker: {
-      text:
-        "This account has no grid yet — a grid is the workspace the user's apps live in, and you can create it right now; do NOT send the user to the console for this. " +
-        "Suggest a short slug from the user's name or the app (3-40 lowercase letters, digits, or hyphens, starting with a letter), confirm it with the user, " +
-        "then call grid_create_grid with that slug and re-call grid_plug with grid: <slug>.",
+      text: needsGridCreateText(suggestion, "grid_plug"),
       structured: { needs_grid_create: true },
     },
   };
+}
+
+// ── needs_grid_create: the suggested name and the question (cloudgrid#7445) ──
+// A signed-in person with no grid, usually just back from signing in. The
+// platform suggests a name (GET /api/v2/grids/suggest, Decision 046 amendment
+// of 2026-12-06), and the result gives the assistant the exact question to ask.
+// The grid is created only when the person confirms, by grid_create_grid
+// (Decisions 046 and 053). MCP freeze: result TEXT only. structuredContent
+// stays { needs_grid_create: true }: hosts reject an undeclared key.
+const SUGGEST_SLUG_RE = /^[a-z][a-z0-9-]{2,39}$/;
+const SUGGEST_URL_RE = /^https:\/\/[a-z0-9.-]+\/$/;
+const SUGGEST_TIMEOUT_MS = 4000;
+
+/** The platform's suggested grid name, or null on any failure or odd answer. */
+export async function fetchGridSuggestion(token) {
+  try {
+    const res = await fetch(`${API_BASE}/api/v2/grids/suggest`, {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(SUGGEST_TIMEOUT_MS),
+    });
+    if (!res.ok) return null;
+    const d = await res.json();
+    const slug = typeof d?.suggested_slug === "string" ? d.suggested_slug : "";
+    const url = typeof d?.example_url === "string" ? d.example_url : "";
+    // Only a real slug and a plain https address reach the assistant's text.
+    if (!SUGGEST_SLUG_RE.test(slug) || !SUGGEST_URL_RE.test(url) || !url.includes(`--${slug}.`)) return null;
+    return { suggested_slug: slug, example_url: url };
+  } catch {
+    return null;
+  }
+}
+
+const NO_GRID_FALLBACK_TEXT = {
+  grid_plug:
+    "This account has no grid yet — a grid is the workspace the user's apps live in, and you can create it right now; do NOT send the user to the console for this. " +
+    "Suggest a short slug from the user's name or the app (3-40 lowercase letters, digits, or hyphens, starting with a letter), confirm it with the user, " +
+    "then call grid_create_grid with that slug and re-call grid_plug with grid: <slug>.",
+  grid_pull:
+    "The account has no grid yet. Do not send the user to the console — create one from here: " +
+    "suggest a short slug, confirm it with the user, call grid_create_grid, then re-call grid_pull.",
+};
+
+/**
+ * The needs_grid_create text. With a suggestion: the one-line question to ask,
+ * word for word, and what to do on the answer. Without one: the text as before.
+ * `then` is the tool to call again once the grid exists.
+ */
+export function needsGridCreateText(suggestion, then = "grid_plug") {
+  if (!suggestion) return NO_GRID_FALLBACK_TEXT[then] ?? NO_GRID_FALLBACK_TEXT.grid_plug;
+  const { suggested_slug: slug, example_url: url } = suggestion;
+  const question =
+    `You don't have a grid yet. I suggest the name ${slug}. It appears in every app address, ` +
+    `like ${url}, and it can't be changed later. Create it?`;
+  return (
+    "This account has no grid yet. A grid is the workspace the user's apps live in, and you can create it here; do not send the user to the console. " +
+    `Cloudgrid suggests the name ${slug}. Ask the user exactly this, then wait for the answer: "${question}" ` +
+    "Create nothing until they confirm. " +
+    `When they say yes, call grid_create_grid with slug "${slug}"; if they give another name, use the name they give (3-40 lowercase letters, digits, or hyphens, starting with a letter). ` +
+    `Then re-call ${then} with grid: <slug>.`
+  );
 }
 
 // ── grid_create_grid — create the user's first (or another) grid ────────────
@@ -957,9 +1018,7 @@ export async function runPull(ctx, { claim_token, claim_url, entity_id, grid } =
     // in-flow grid creation instead of the misleading "no push access" advice.
     if (isNoActiveGridCode(code)) {
       return {
-        text:
-          "The account has no grid yet. Do not send the user to the console — create one from here: " +
-          "suggest a short slug, confirm it with the user, call grid_create_grid, then re-call grid_pull.",
+        text: needsGridCreateText(await fetchGridSuggestion(token), "grid_pull"),
         structured: { needs_grid_create: true },
       };
     }

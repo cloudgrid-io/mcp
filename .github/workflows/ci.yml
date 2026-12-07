@@ -56,6 +56,10 @@ jobs:
       # on authed multi-grid creates (like grid_plug), never on edits/anon,
       # and proceeds on an explicit/single grid. Drives the real tool handlers.
       - run: npm run test:grid-picker
+      # Offline zero-grid suggestion test (cloudgrid#7445): needs_grid_create
+      # carries the suggested name and the exact question in its TEXT; the
+      # structuredContent stays { needs_grid_create: true } and nothing is created.
+      - run: npm run test:grid-create-suggestion
       # Offline output-schema regression (grid_plug -32602): one outputSchema,
       # three response modes (deploy result / grid-picker ask / CLI-fallback). The
       # SDK renders additionalProperties:false and the client validates every
