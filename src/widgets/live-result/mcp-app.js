@@ -222,18 +222,21 @@ app.onerror = (err) => console.error("[live-result card]", err);
 // it follows only the host's light or dark theme. Until the host says, the
 // system preference decides.
 applyDocumentTheme(window.matchMedia?.("(prefers-color-scheme: dark)")?.matches ? "dark" : "light");
-app.onhostcontextchanged = (ctx) => {
+// ext-apps 2.x: the on* setters are deprecated (removed in 3.0); listeners
+// go through addEventListener.
+const onHostContext = (ctx) => {
   if (ctx?.theme) applyDocumentTheme(ctx.theme);
 };
+app.addEventListener("hostcontextchanged", onHostContext);
 
-app.ontoolresult = (result) => {
+app.addEventListener("toolresult", (result) => {
   model = readResult(result);
   setStatus("");
   render();
-};
+});
 
 render();
 app.connect().then(() => {
   const ctx = app.getHostContext();
-  if (ctx) app.onhostcontextchanged(ctx);
+  if (ctx) onHostContext(ctx);
 });

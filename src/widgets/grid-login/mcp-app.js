@@ -171,18 +171,21 @@ const app = new App({ name: "CloudGrid sign-in", version: "1.0.0" });
 
 app.onerror = (err) => console.error("[grid-login card]", err);
 
-app.onhostcontextchanged = (ctx) => {
+// ext-apps 2.x: the on* setters are deprecated (removed in 3.0); listeners
+// go through addEventListener.
+const onHostContext = (ctx) => {
   if (ctx?.theme) applyDocumentTheme(ctx.theme);
   if (ctx?.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
   if (ctx?.styles?.css?.fonts) applyHostFonts(ctx.styles.css.fonts);
 };
+app.addEventListener("hostcontextchanged", onHostContext);
 
 // The grid_login result arrives here after connect. It carries the URL, never
 // a token.
-app.ontoolresult = (result) => {
+app.addEventListener("toolresult", (result) => {
   loginUrl = readLoginUrl(result);
   showSignInReady();
-};
+});
 
 els.signin.addEventListener("click", async () => {
   if (!loginUrl) return;
@@ -227,5 +230,5 @@ els.check.addEventListener("click", async () => {
 showSignInReady();
 app.connect().then(() => {
   const ctx = app.getHostContext();
-  if (ctx) app.onhostcontextchanged(ctx);
+  if (ctx) onHostContext(ctx);
 });
