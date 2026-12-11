@@ -166,8 +166,8 @@ try {
   publicReplies = [{ status: 200, body: "<html>composed</html>" }];
   await runSource(makeCtx({ lastDrop: null }), { grid: "acme", slug: "page" });
   check(
-    "grid+slug composes path-based apex URL",
-    publicCalls()[0]?.url === "https://acme.cloudgrid.io/page",
+    "grid+slug composes the inspiration's own host",
+    publicCalls()[0]?.url === "https://page--acme.cloudgrid.io/",
   );
 
   // no url, no session, no grid+slug → fail (throws), no fetch of any kind.
@@ -201,7 +201,7 @@ try {
   apiHtml = "<html>fresh</html>";
   const fresh = await runSource(makeCtx({ lastDrop: null }), { entity_id: "e-fresh" });
   check("fresh session + entity_id only → resolves the URL and reads the source (#489)",
-    fresh.structured.url === "https://acme.cloudgrid.io/page" && fresh.structured.html === "<html>fresh</html>" &&
+    fresh.structured.url === "https://page--acme.cloudgrid.io/" && fresh.structured.html === "<html>fresh</html>" &&
     fresh.structured.entity_id === "e-fresh" && fresh.structured.kind === "inspiration");
 
   // ── 2. SSRF guard (rejected BEFORE any fetch — API read or public) ──────────
@@ -299,6 +299,18 @@ try {
     entity_id: "ent-42",
   });
   check("structured.entity_id echoes input", echoed.structured.entity_id === "ent-42");
+
+  // ── 5b. The inspiration's own host `<slug>--<grid>.cloudgrid.io`: the slug comes
+  //        from the host, never from the file path ────────────────────────────
+  reset();
+  apiHtml = "<html>host-form</html>";
+  const viaHost = await runSource(makeCtx({ lastDrop: null }), {
+    url: "https://deck--acme.cloudgrid.io/css/a.css",
+  });
+  check("host form: API read is by the host's slug", apiSourceCalls().some((c) => c.url === `${API_BASE}/api/v2/inspirations/deck/source`));
+  check("host form: never by the file path's first segment", !apiSourceCalls().some((c) => c.url.includes("/inspirations/css/")));
+  check("host form: the grid header is the host's grid", apiSourceCalls().some((c) => c.headers?.["X-CloudGrid-Grid"] === "acme"));
+  check("host form: served from the API", viaHost.structured.html === "<html>host-form</html>");
 
   // ── 6. Inline HTML + bytes + truncated ──────────────────────────────────────
   reset();

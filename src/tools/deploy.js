@@ -495,7 +495,7 @@ function htmlToArtifact(html, filename) {
 }
 
 // Anonymous drops are owned by the platform Guest Org, whose slug is the apex
-// the public URL hangs off (https://guest.cloudgrid.io/<slug>).
+// the public URL hangs off (https://<slug>--guest.cloudgrid.io/).
 const GUEST_ORG_SLUG = "guest";
 
 // FALLBACK-ONLY URL composition. Since the unified plug contract (spec v2 /
@@ -507,15 +507,16 @@ const GUEST_ORG_SLUG = "guest";
 // `entityUrl()` rules (the flat-only platform host), but only the server knows
 // the per-entity nuances (custom domains, guest-org placement), so it must never
 // be the primary source:
-//   - inspiration (HTML drops): path-based at the org apex
-//       https://<grid>.cloudgrid.io/<slug>
+//   - inspiration (HTML drops): its own host, the app shape
+//       https://<slug>--<grid>.cloudgrid.io/
+//     (the old path address https://<grid>.cloudgrid.io/<slug> redirects there)
 //   - runtime (app/agent):      flat platform host
 //       https://<slug>--<grid>.cloudgrid.io
 // The old nested `<slug>.<grid>.cloudgrid.io` host is retired — it falls outside
 // the single `*.cloudgrid.io` platform wildcard, so it has no cert and no ingress
 // (matches `composeFlatEntityHost`).
 // Anonymous drops are grid-less in the response (`grid: null`); they live under
-// the Guest Org, so the apex slug is the constant `guest`.
+// the Guest Org, so the grid slug is the constant `guest`.
 function composePlugUrl(data) {
   const slug = data?.slug;
   if (!slug) return null;
@@ -524,8 +525,8 @@ function composePlugUrl(data) {
   if (kind === "app" || kind === "agent") {
     return `https://${slug}--${grid}.cloudgrid.io`;
   }
-  // inspiration (and any unknown/static kind) — path-based at the org apex.
-  return `https://${grid}.cloudgrid.io/${slug}`;
+  // inspiration (and any unknown/static kind) — its own host, ending in `/`.
+  return `https://${slug}--${grid}.cloudgrid.io/`;
 }
 
 // Parse the top-level `name:` from a cloudgrid.yaml manifest (issue #48). The
@@ -3482,6 +3483,31 @@ export function gridFromCloudgridUrl(input) {
   return grid;
 }
 
+// The entity slug a CloudGrid URL names. Apps and inspirations share the host
+// `<slug>--<grid>.cloudgrid.io`: there the slug is the label before `--` and the
+// path is a file path, never the slug. On the old inspiration path address
+// `<grid>.cloudgrid.io/<slug>` (which redirects to the host form) it is the first
+// path segment. Null for anything else: a foreign host, a label with more than
+// one `--`, an apex root, a malformed URL. Same host guards as
+// gridFromCloudgridUrl.
+export function slugFromCloudgridUrl(input) {
+  const raw = String(input ?? "").trim();
+  if (!raw) return null;
+  let parsed;
+  try {
+    parsed = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : `https://${raw}`);
+  } catch {
+    return null;
+  }
+  if (!isCloudgridHost(parsed.hostname)) return null;
+  const labels = parsed.hostname.toLowerCase().split(".");
+  if (labels.length !== 3) return null;
+  const parts = labels[0].split("--");
+  if (parts.length === 2) return parts[0] || null;
+  if (parts.length > 2) return null;
+  return parsed.pathname.replace(/^\/+/, "").split("/")[0] || null;
+}
+
 // Shape an HTML string into the grid_get_app_source result (shared by the API-read
 // and the public-fetch paths). Caps the body at SOURCE_MAX_BYTES. `extra` carries
 // optional edition metadata resolved from the pickup contract (kind, single_html,
@@ -3656,7 +3682,7 @@ export async function runSource(ctx, { entity_id, url, grid, slug } = {}) {
   } else if (last?.url && (!entity_id || last.entity_id === entity_id)) {
     target = last.url;
   } else if (grid && slug) {
-    // Inspirations/HTML drops are path-based at the org apex.
+    // Inspirations/HTML drops are served on their own host.
     target = composePlugUrl({ slug, grid });
   }
   // Only an entity_id (a fresh session, #489): the pickup contract names its
@@ -3690,11 +3716,12 @@ export async function runSource(ctx, { entity_id, url, grid, slug } = {}) {
   const resolvedUrl = parsed.toString();
   let eid = entity_id ?? (last && (!entity_id || last.entity_id === entity_id) ? last.entity_id : null);
 
-  // Derive the grid/slug hint from the URL. gridFromCloudgridUrl is the single
-  // host→grid parser (it also handles the flat `<slug>--<grid>` form the old
-  // inline check missed); the slug is the first path segment.
+  // Derive the grid/slug hint from the URL. gridFromCloudgridUrl and
+  // slugFromCloudgridUrl are the single parsers: both read the `<slug>--<grid>`
+  // host, and the slug falls back to the first path segment only on the old
+  // `<grid>.cloudgrid.io/<slug>` path address.
   const gridHint = grid ?? gridFromCloudgridUrl(resolvedUrl);
-  const slugHint = slug ?? (parsed.pathname.replace(/^\/+/, "").split("/")[0] || null);
+  const slugHint = slug ?? slugFromCloudgridUrl(resolvedUrl);
 
   // ── URL → entity_id (fresh chat, no session) via the pickup contract ──────
   // When a bare URL/slug arrived with no known entity_id, resolve a REAL
