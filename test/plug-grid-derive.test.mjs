@@ -335,6 +335,7 @@ try {
   check("slug: old path address at the apex root → null", slugFromCloudgridUrl("https://acme.cloudgrid.io/") === null);
   check("slug: guest drop on its own host", slugFromCloudgridUrl("https://notes-x7k2--guest.cloudgrid.io/") === "notes-x7k2");
   check("slug: a--b--c is not a flat host → null", slugFromCloudgridUrl("https://a--b--c.cloudgrid.io/") === null);
+  check("slug: a--b--c with a file path → null, never the file path", slugFromCloudgridUrl("https://a--b--c.cloudgrid.io/css/a.css") === null);
   check("slug: foreign host → null", slugFromCloudgridUrl("https://deck--acme.example.com/") === null);
   check("slug: malformed / empty → null", slugFromCloudgridUrl("::: %%%") === null && slugFromCloudgridUrl("") === null);
 } finally {
