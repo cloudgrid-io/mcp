@@ -73,7 +73,7 @@ needs:
     "start": "node src/index.js"
   },
   "dependencies": {
-    "mongodb": "^6.12.0"
+    "mongodb": "^7.9.0"
   }
 }
 ```

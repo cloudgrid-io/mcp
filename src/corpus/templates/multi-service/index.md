@@ -179,7 +179,7 @@ needs:
   "dependencies": {
     "express": "^4.21.0",
     "express-rate-limit": "^8.7.0",
-    "mongodb": "^6.12.0"
+    "mongodb": "^7.9.0"
   }
 }
 ```

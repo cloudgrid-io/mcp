@@ -50,7 +50,7 @@ needs:
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "@cloudgrid-io/runtime": "^1.0.3",
-    "mongodb": "^6.12.0"
+    "mongodb": "^7.9.0"
   }
 }
 ```
