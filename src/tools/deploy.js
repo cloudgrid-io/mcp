@@ -221,10 +221,10 @@ export async function resolveGridOrAsk(ctx, { token, suppliedGrid, edition }, de
 
 // ── needs_grid_create: the suggested name and the question (cloudgrid#7445) ──
 // A signed-in person with no grid, usually just back from signing in. The
-// platform suggests a name (GET /api/v2/grids/suggest, Decision 046 amendment
-// of 2026-12-06), and the result gives the assistant the exact question to ask.
-// The grid is created only when the person confirms, by grid_create_grid
-// (Decisions 046 and 053). MCP freeze: result TEXT only. structuredContent
+// platform suggests a name (GET /api/v2/grids/suggest), and the result gives
+// the assistant the exact question to ask. Signing in creates nothing: the grid
+// is created only after the person confirms a name, by grid_create_grid.
+// MCP freeze: result TEXT only. structuredContent
 // stays { needs_grid_create: true }: hosts reject an undeclared key.
 const SUGGEST_SLUG_RE = /^[a-z][a-z0-9-]{2,39}$/;
 const SUGGEST_URL_RE = /^https:\/\/[a-z0-9.-]+\/$/;
