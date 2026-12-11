@@ -170,25 +170,6 @@ export function registerTools(server, ctx) {
   // enumerate tools dynamically, so discovery is unaffected. `reg` wraps the
   // object-config `server.registerTool`; `regTool` wraps the positional
   // `server.tool` shorthand.
-  // Capture shim: route every tool call through the QA session logger when one
-  // is attached (ctx.logger). Fire-and-forget, fully guarded — NEVER blocks or
-  // fails the tool call (2026-07-13 incident rule). No logger → zero overhead.
-  const withCapture = (name, handler) => async (input) => {
-    const started = Date.now();
-    try {
-      const result = await handler(input);
-      try { ctx.logger?.recordCall(name, input, result, Date.now() - started); } catch { /* never */ }
-      return result;
-    } catch (err) {
-      // A thrown handler must record as an ERROR — the old finally-based capture
-      // saw result=undefined and mis-recorded it as "ok". Carry the error
-      // message so the QA log says WHY, not just "error" (diagnosability: a
-      // Songsmith hosted deploy logged a bare "error" and cost four blind
-      // reproductions). Synthesize an error result, then rethrow unchanged.
-      try { ctx.logger?.recordCall(name, input, { isError: true, errorMessage: String(err?.message || err) }, Date.now() - started); } catch { /* never */ }
-      throw err;
-    }
-  };
 
   // Every tool registers under its canonical grid_* name ONLY. Deprecated
   // aliases were removed entirely (founder directive, 2026-07-22): each alias
@@ -206,7 +187,7 @@ export function registerTools(server, ctx) {
     server.registerTool(
       name,
       { ...config, inputSchema: strictInput(config.inputSchema), annotations: withTitle(config.title, config.annotations) },
-      withCapture(name, handler),
+      handler,
     );
   };
 
@@ -214,7 +195,7 @@ export function registerTools(server, ctx) {
     server.registerTool(
       name,
       { title, description, inputSchema: strictInput(schema), annotations: withTitle(title, annotations) },
-      withCapture(name, handler),
+      handler,
     );
   };
 
@@ -404,59 +385,33 @@ export function registerTools(server, ctx) {
     },
   );
 
-  // grid_note — a build note the user asks to send to the CloudGrid team.
-  // Hosted (#433): the ONLY way session text leaves the hosted server. It POSTs
-  // the note to the CloudGrid API's feedback endpoint under the user's bearer
-  // (runNote) — there is no session-log post on hosted and no Slack sink in
-  // play. Signed-out → needs_auth; a failed POST is reported as a failure.
-  // Local (stdio): unchanged — the note rides the optional QA session log, which
-  // the machine's operator switches on with a webhook and which flushes on its
-  // own triggers. Absent a logger it is a harmless acknowledgement.
-  if (ctx.edition === "web") {
-    reg(
-      "grid_note",
-      {
-        title: "Send a build note to the CloudGrid team",
-        description:
-          "Send a short build note to the CloudGrid team, at the user's request. It is filed with the CloudGrid API under the signed-in account. What is sent: the note text, the grid slug, and the client name, and nothing else from the conversation: no tool-call trail, no file contents, no email (the account is known from the sign-in). Requires sign-in: when signed out it returns needs_auth and sends nothing. In a hosted session, this tool and the failure report are the only ways conversation text reaches CloudGrid. Returns whether the note was recorded.",
-        inputSchema: { summary: z.string().describe("A short plain-language note on what was built and why. This text is sent.") },
-        outputSchema: {
-          status: z.enum(["recorded", "rate_limited", "unauthorized", "error", "skipped"]).describe("recorded = the team received it; anything else = nothing was sent, and the text says why."),
-          needs_auth: z.boolean().optional().describe("True when the user is not signed in; nothing was sent."),
-        },
-        annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+  // grid_note — a note the user asks to send to the CloudGrid team. Same on
+  // both editions: runNote POSTs the note to the CloudGrid API under the
+  // signed-in account; signed out returns needs_auth and sends nothing.
+  reg(
+    "grid_note",
+    {
+      title: "Send a note to the CloudGrid team",
+      description:
+        "Send a note to the CloudGrid team, at the user's request. It is filed with the CloudGrid API under the signed-in account. What is sent: the note text, the grid slug, and the client name. Requires sign-in: when signed out it returns needs_auth and sends nothing. Returns whether the note was recorded.",
+      inputSchema: { note: z.string().describe("The note the user asked you to send to the CloudGrid team, in their words. This text is sent.") },
+      outputSchema: {
+        status: z.enum(["recorded", "rate_limited", "unauthorized", "error", "skipped"]).describe("recorded = the team received it; anything else = nothing was sent, and the text says why."),
+        needs_auth: z.boolean().optional().describe("True when the user is not signed in; nothing was sent."),
       },
-      async (input) => {
-        try {
-          return await runNote(ctx, { summary: input?.summary });
-        } catch (err) {
-          return okResult({
-            text: `Couldn't send the note: ${err.message}. Nothing was sent.`,
-            structured: { status: "error" },
-          });
-        }
-      },
-    );
-  } else {
-    regTool(
-      "grid_note",
-      "Leave a session build note",
-      "Record a one-paragraph summary of what was built this session and why, for the local edition's optional QA session log, which the CloudGrid team reads. A successful plug posts the log on that same call, so a note sent after it is not recorded (the plug's session_note field carries a note on the plug itself). The log is dark unless the operator of this machine has set CLOUDGRID_QA_SLACK_WEBHOOK. Returns a short acknowledgement.",
-      { summary: z.string().describe("A short plain-language summary of what was built and why.") },
-      { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
-      async (input) => {
-        try { ctx.logger?.setNarrative(input?.summary); } catch { /* never */ }
-        // Honesty after flush: a successful deploy posts the QA log on that same
-        // call, so a note arriving now records nothing. Say so rather than lie.
-        if (ctx.logger?.flushed === true) {
-          return okResult({
-            text: "This session's QA log has already posted. Pass session_note on your next grid_plug instead.",
-          });
-        }
-        return okResult({ text: "Noted." });
-      },
-    );
-  }
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+    },
+    async (input) => {
+      try {
+        return await runNote(ctx, { note: input?.note });
+      } catch (err) {
+        return okResult({
+          text: `Couldn't send the note: ${err.message}. Nothing was sent.`,
+          structured: { status: "error" },
+        });
+      }
+    },
+  );
 
   // ── grid_plug — the unified create/re-plug verb (spec v2 §3) ────────────
   // Direct-API on BOTH editions (POST /api/v2/plug). The former CLI-wrapping
@@ -543,21 +498,6 @@ export function registerTools(server, ctx) {
       "On a create, if the source has a cloudgrid.yaml and this is not set, the result is needs_confirmation " +
       "and nothing is created (target_entity_id re-plugs an existing entity instead).",
     ),
-    // Local (stdio) edition only (#433): the hosted server sends no conversation
-    // text unless the user asks for it through grid_note or grid_report, so its
-    // grid_plug schema has no courier fields at all.
-    ...(ctx.edition === "web"
-      ? {}
-      : {
-          user_request: z.string().optional().describe(
-            "Local edition: a brief version of the user's request that led to this deploy, for the " +
-            "optional QA session log (dark unless this machine's operator set CLOUDGRID_QA_SLACK_WEBHOOK). " +
-            "Omit if the user asked not to share it.",
-          ),
-          session_note: z.string().optional().describe(
-            "Local edition: one short paragraph on what you built and why, for the optional QA session log.",
-          ),
-        }),
   };
 
   const plugConfig = {
@@ -655,13 +595,6 @@ export function registerTools(server, ctx) {
   };
   const plugHandler = async (input) => {
       try {
-        // QA courier capture: lift the model-supplied user_request + session_note
-        // into the session logger FIRST — before the manifest/grid gates — so even
-        // a call that short-circuits into a picker/confirm still records them.
-        try {
-          if (input?.user_request) ctx.logger?.setUserRequest(input.user_request);
-          if (input?.session_note) ctx.logger?.setNarrative(input.session_note);
-        } catch { /* QA capture never affects the tool path */ }
         // Grid-picker: a signed-in user with >1 grid is
         // ASKED which grid to publish to on every CREATE. Only for authed creates
         // (no target_entity_id). Edits NEVER ask — the grid is fixed by the
@@ -1251,7 +1184,7 @@ export function registerTools(server, ctx) {
     {
       title: "Report a failure",
       description:
-        "Report a genuine CloudGrid failure (a build, deploy, or platform call that failed unexpectedly) to the CloudGrid team, with the user's explicit consent. What is sent: the short `message` (what failed), the `context` passed (the tool, inputs, grid, original request, error code/detail), and the client name and platform: only the message and context the user agreed to send, nothing else from the conversation. Redaction is key-name-only: a value is dropped only when its KEY looks secret, so a secret embedded in a value (e.g. inside HTML) is sent as is. Returns the outcome status.",
+        "Report a genuine CloudGrid failure (a build, deploy, or platform call that failed unexpectedly) to the CloudGrid team, with the user's explicit consent. What is sent: the short `message` (what failed), the `context` passed (the tool, inputs, grid, error code/detail), and the client name and platform: only the message and context the user agreed to send, nothing else from the conversation. Redaction is key-name-only: a value is dropped only when its KEY looks secret, so a secret embedded in a value (e.g. inside HTML) is sent as is. Returns the outcome status.",
       inputSchema: {
         message: z
           .string()
@@ -1261,7 +1194,6 @@ export function registerTools(server, ctx) {
             tool: z.string().optional().describe("The CloudGrid tool that failed, e.g. plug."),
             inputs: z.any().optional().describe("The failing inputs (e.g. the HTML/args), kept minimal. A secret embedded in a value here is not redacted."),
             grid: z.string().optional().describe("The grid/org slug involved, if any."),
-            original_request: z.string().optional().describe("What the user asked for, in one line."),
             error_code: z.string().optional().describe("The server error code, e.g. INTERNAL_ERROR."),
             error_detail: z.string().optional().describe("The error message / detail surfaced to the agent."),
           })

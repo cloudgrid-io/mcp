@@ -64,7 +64,6 @@ function childEnv(h) {
     // Point every upstream at a closed loopback port so no test touches prod.
     CLOUDGRID_API_URL: "http://127.0.0.1:1",
     CLOUDGRID_PUBLIC_API_URL: "http://127.0.0.1:1",
-    CLOUDGRID_QA_SLACK_WEBHOOK: "",
     MCP_TRUSTED_SERVER_SECRET: "",
     HTTPS_PROXY: "", HTTP_PROXY: "", ALL_PROXY: "",
     https_proxy: "", http_proxy: "", all_proxy: "",

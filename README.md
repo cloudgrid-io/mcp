@@ -73,7 +73,7 @@ in again through Console SSO.
 | `grid_pull` | API | Pull an app to continue or edit it IN PLACE, like `git clone` of the SAME entity: the next plug with its target_entit... |
 | `grid_collab` | API | Collab: grants the signed-in user PUSH ACCESS to the SAME live entity that someone else owns, as a collaborator on th... |
 | `grid_create_grid` | API | Create a new grid (the workspace the user's apps live in) for the signed-in user, who becomes its admin. |
-| `grid_note` | API | Record a one-paragraph summary of what was built this session and why, for the local edition's optional QA session lo... |
+| `grid_note` | API | Send a note to the CloudGrid team, at the user's request. |
 | `grid_plug` | API | Plug an app, website, game, or HTML page into CloudGrid at a live public URL. |
 | `grid_get_app_source` | API | Retrieve the CURRENT deployed HTML of an inspiration/drop inline as text, for editing and re-plugging the SAME URL wh... |
 | `grid_visibility` | API | Change who can see a CloudGrid inspiration OR runtime app/agent. |
@@ -149,20 +149,17 @@ GitHub, AWS, Slack, Stripe); a match blocks the deploy. This is not a guarantee
 good-faith "embed it so it works" path. Auth headers (Bearer JWT, grid slug) are
 attached to identify the caller.
 
-**Error reporting.** `grid_report` sends an error report to
-`https://api.cloudgrid.io/api/v2/errors`. The tool description instructs the
-model to call it only with the user's explicit consent, and setting
-`CLOUDGRID_TELEMETRY=off` disables it unconditionally — but there is no
-programmatic consent check in the report handler itself. The payload includes an
-error summary, diagnostic metadata (platform, Node version, transport), a flag
-recording whether the user agreed to share the conversation (`deploy.js:544`),
-and a `context` object the model supplies — which by its declared shape
-(`register.js:964-975`) can carry the failing inputs (for example the HTML or
-args) and the original request. The transcript itself is not sent by this tool.
-The report scrub is **two-layer**: values AND the `message` field are scanned
-for known secret shapes (API key prefixes such as `sk-ant-`, `sk-proj-`,
-`AKIA…`; JWTs; PEM private-key blocks; Bearer tokens; basic-auth URL
-credentials) and matches are replaced with `[REDACTED]`. Arbitrary or
+**Error reporting.** `grid_report` sends a failure report to
+`https://api.cloudgrid.io/api/v2/errors`, at the user's request and after they
+agree. `CLOUDGRID_TELEMETRY=off` disables it unconditionally. The payload is the
+short `message` the model passes, the `context` it passes (the tool, its inputs,
+the grid, the error code and detail), diagnostic metadata (client name,
+platform, Node version, edition) and, if known, the trace id, failed step and
+HTTP status. It has no conversation field. The report scrub is **two-layer**:
+values AND the `message` field are scanned for known secret shapes (API key
+prefixes such as `sk-ant-`, `sk-proj-`, `AKIA…`; JWTs; PEM private-key blocks;
+Bearer tokens; basic-auth URL credentials) and matches are replaced with
+`[REDACTED]`, as is any value whose key looks secret. Arbitrary or
 unknown-shape secrets that do not match a known pattern still transit
 unredacted. The client-side scrub (`scrubReportContext` + `scrubSecretValues`
 in deploy.js) runs before the POST; the server endpoint applies a server-side
@@ -175,30 +172,18 @@ disable reporting entirely.
 install, which never auto-updates. It sends no account data and no user content.
 The hosted edition does not do this.
 
-**QA session log.** Off by default. The local (stdio) server posts a
-per-session QA log to the CloudGrid team only on a machine where a maintainer
-has turned it on (see [CONTRIBUTING.md](CONTRIBUTING.md)); a user never sets
-it. When on, it posts on deploy, error, idle timeout, or process shutdown. The
-log includes: session metadata (user ID, email, grid slug, client name), the
-user's first message (scrubbed, capped at 2 000 chars), a per-tool-call trail
-with allowlisted arg keys only, and an optional narrative set via `grid_note` or
-`grid_plug`'s `session_note` (capped at 4 000 chars). The first message is
-captured from the `CLOUDGRID_USER_REQUEST` environment variable (forwarded by
-Claude Code) or `grid_plug`'s `user_request` argument (local edition only).
-**The hosted edition sends nothing on its own**: its `grid_plug` has no
-`user_request` or `session_note`, and there is no post on a plug, on idle, or on
-close. The one hosted post is `grid_note`, which the user asks for: it POSTs the
-note to the CloudGrid API (`/api/v2/feedback`) under the user's own sign-in,
-with the grid slug and the client name — no email address, no tool-call trail,
-nothing else from the conversation; signed out, it returns `needs_auth` and
-sends nothing. `grid_report` (both editions) sends a failure report to the
-CloudGrid API only after the user agrees: the message and context the model
-passes plus the client name and platform, and the conversation only when they
-explicitly agree to that. Free-text values
-(the first message, the narrative, tool arguments, and error messages) pass
-through a scrubber that redacts JWTs, PEM keys, Bearer tokens, and known
-provider API-key formats. Identity fields (`_keyResult` values and the header
-block) and structured result data bypass the text scrubber.
+**Notes.** `grid_note` sends a note the user asks to send to the CloudGrid
+team. It POSTs the note to the CloudGrid API (`/api/v2/feedback`) under the
+user's own sign-in, with the grid slug and the client name: no email address,
+no tool-call trail, nothing else from the conversation. Signed out, it returns
+`needs_auth` and sends nothing. The note text passes through the same secret
+scrubber as error reports. Both editions behave the same way.
+
+**Nothing is sent on its own.** On both editions, conversation text leaves the
+session only through `grid_note` and `grid_report`, and only when the user asks.
+No tool takes the user's request or a summary of the session as a parameter, and
+there is no session log: nothing is posted on a plug, on an error, on idle, or
+on shutdown.
 
 **No other data collection by this server.** The server does not track usage
 analytics or transmit data beyond the flows listed above and the authenticated

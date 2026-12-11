@@ -627,12 +627,7 @@ const REPORT_SECRET_KEY_PATTERNS = [
   /access[_-]?key/i,
 ];
 
-// Value-level secret patterns — must stay in sync with TEXT_SECRET_PATTERNS
-// in session-logger.js (which scrubs free text for session logs). The lists are
-// separate because this module operates on structured object values via
-// scrubReportContext, while session-logger operates on free text via scrubText.
-// Both scan string content for the same secret shapes; if you add a pattern to
-// one, add it to the other.
+// Value-level secret patterns, applied to string values in reports and notes.
 const REPORT_SECRET_VALUE_PATTERNS = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g,
   /eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{0,}/g,
@@ -836,18 +831,18 @@ export async function runReport(
   });
 }
 
-// grid_note on the hosted edition (#433): a build note the user asks to send,
+// grid_note (both editions): a note the user asks to send,
 // POSTed to the CloudGrid API's feedback endpoint under the user's own bearer —
 // the same route as the CLI's feedback, so the team sees it where it reads
 // reports. Sends ONLY the note text plus { surface, client, grid }: no email
 // (the API knows the user from the bearer), no tool-call trail, no other
 // conversation text. Signed-out → needs_auth, nothing posted (never anonymous).
 // A non-2xx answer is reported as a failure, never as "Noted". Never throws.
-export async function runNote(ctx, { summary } = {}) {
-  const note = typeof summary === "string" ? summary.trim() : "";
+export async function runNote(ctx, { note: noteInput } = {}) {
+  const note = typeof noteInput === "string" ? noteInput.trim() : "";
   if (!note) {
     return okResult({
-      text: "Nothing to send — pass a short `summary` of what was built and why.",
+      text: "Nothing to send — pass the `note` the user asked you to send.",
       structured: { status: "skipped" },
     });
   }
@@ -868,7 +863,7 @@ export async function runNote(ctx, { summary } = {}) {
     context: { surface: "mcp", client, ...(grid ? { grid } : {}) },
     cli_version: null,
     node_version: process.version,
-    platform: "mcp-hosted",
+    platform: ctx.edition === "web" ? "mcp-hosted" : "mcp-stdio",
   };
   let res;
   try {
