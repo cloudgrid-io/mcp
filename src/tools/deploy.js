@@ -207,15 +207,91 @@ export async function resolveGridOrAsk(ctx, { token, suppliedGrid, edition }, de
   // 403 NO_ACTIVE_ORG dead end. Field bug (2026-07-27, first-time user): the
   // model sent the user to the console to create a grid by hand. Grid creation
   // is a first-class API action (POST /api/v2/grids) — offer to do it here.
+  // cloudgrid#7445 — the result carries the platform's suggested name and the
+  // exact question to ask; without one, the text is what it was.
+  const getSuggestion = deps.fetchGridSuggestion || fetchGridSuggestion;
+  const suggestion = await getSuggestion(token).catch(() => null);
   return {
     picker: {
-      text:
-        "This account has no grid yet — a grid is the workspace the user's apps live in, and you can create it right now; do NOT send the user to the console for this. " +
-        "Suggest a short slug from the user's name or the app (3-40 lowercase letters, digits, or hyphens, starting with a letter), confirm it with the user, " +
-        "then call grid_create_grid with that slug and re-call grid_plug with grid: <slug>.",
+      text: needsGridCreateText(suggestion, "grid_plug"),
       structured: { needs_grid_create: true },
     },
   };
+}
+
+// ── needs_grid_create: the suggested name and the question (cloudgrid#7445) ──
+// A signed-in person with no grid, usually just back from signing in. The
+// platform suggests a name (GET /api/v2/grids/suggest), and the result gives
+// the assistant the exact question to ask. Signing in creates nothing: the grid
+// is created only after the person confirms a name, by grid_create_grid.
+// MCP freeze: result TEXT only. structuredContent
+// stays { needs_grid_create: true }: hosts reject an undeclared key.
+const SUGGEST_SLUG_RE = /^[a-z][a-z0-9-]{2,39}$/;
+const SUGGEST_URL_RE = /^https:\/\/[a-z0-9.-]+\/$/;
+const SUGGEST_TIMEOUT_MS = 4000;
+
+/** The platform's suggested grid name, or null on any failure or odd answer. */
+export async function fetchGridSuggestion(token) {
+  try {
+    const res = await fetch(`${API_BASE}/api/v2/grids/suggest`, {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(SUGGEST_TIMEOUT_MS),
+    });
+    if (!res.ok) return null;
+    const d = await res.json();
+    const slug = typeof d?.suggested_slug === "string" ? d.suggested_slug : "";
+    const url = typeof d?.example_url === "string" ? d.example_url : "";
+    // Only a real slug and a plain https address reach the assistant's text.
+    if (!SUGGEST_SLUG_RE.test(slug) || !SUGGEST_URL_RE.test(url) || !url.includes(`--${slug}.`)) return null;
+    return { suggested_slug: slug, example_url: url };
+  } catch {
+    return null;
+  }
+}
+
+// Founder, 2026-12-08: the result says plainly that a grid is needed FIRST, and
+// that a grid is the user's workspace for all their apps, named for them or
+// their team or company, never for the app or project being plugged right now.
+// The suggestion is the workspace-style name /grids/suggest returns (the display
+// name, or the company from a work domain); it never comes from the app.
+const NO_GRID_LEAD =
+  "This account has no grid yet, and a grid is required before anything can go live: nothing was plugged. " +
+  "A grid is the user's workspace for all their apps, so it is named for the user or their team or company, " +
+  "never after the app or project being plugged now. Create it here; do not send the user to the console. ";
+const WORKSPACE_LINES =
+  "You need a grid before anything goes live. A grid is your workspace for all your apps. " +
+  "Name it for you or your team, not this app.";
+
+/**
+ * The needs_grid_create text. With a suggestion: the one-line question to ask,
+ * word for word, with the suggested name. Without one: the same question,
+ * asking for the name. `then` is the tool to call again once the grid exists.
+ */
+export function needsGridCreateText(suggestion, then = "grid_plug") {
+  if (!suggestion) {
+    const question = `${WORKSPACE_LINES} What should it be called? It appears in every app address, and it can't be changed later.`;
+    return (
+      NO_GRID_LEAD +
+      `Ask the user exactly this, then wait for the answer: "${question}" ` +
+      "Create nothing until they answer. " +
+      "Use the name they give for themselves or their team (3-40 lowercase letters, digits, or hyphens, starting with a letter); " +
+      "if they give the app's name, remind them the grid holds all their apps and ask once more. " +
+      `Then call grid_create_grid with that slug and re-call ${then} with grid: <slug>.`
+    );
+  }
+  const { suggested_slug: slug, example_url: url } = suggestion;
+  const question =
+    `${WORKSPACE_LINES} I suggest ${slug}. It appears in every app address, ` +
+    `like ${url}, and it can't be changed later. Create it?`;
+  return (
+    NO_GRID_LEAD +
+    `Cloudgrid suggests ${slug}, from the user's account. Ask the user exactly this, then wait for the answer: "${question}" ` +
+    "Create nothing until they confirm. " +
+    `When they say yes, call grid_create_grid with slug "${slug}". ` +
+    "If they want another name for themselves or their team, use the name they give (3-40 lowercase letters, digits, or hyphens, starting with a letter); " +
+    "if they give the app's name, remind them the grid holds all their apps and ask once more. " +
+    `Then re-call ${then} with grid: <slug>.`
+  );
 }
 
 // ── grid_create_grid — create the user's first (or another) grid ────────────
@@ -419,7 +495,7 @@ function htmlToArtifact(html, filename) {
 }
 
 // Anonymous drops are owned by the platform Guest Org, whose slug is the apex
-// the public URL hangs off (https://guest.cloudgrid.io/<slug>).
+// the public URL hangs off (https://<slug>--guest.cloudgrid.io/).
 const GUEST_ORG_SLUG = "guest";
 
 // FALLBACK-ONLY URL composition. Since the unified plug contract (spec v2 /
@@ -431,15 +507,16 @@ const GUEST_ORG_SLUG = "guest";
 // `entityUrl()` rules (the flat-only platform host), but only the server knows
 // the per-entity nuances (custom domains, guest-org placement), so it must never
 // be the primary source:
-//   - inspiration (HTML drops): path-based at the org apex
-//       https://<grid>.cloudgrid.io/<slug>
+//   - inspiration (HTML drops): its own host, the app shape
+//       https://<slug>--<grid>.cloudgrid.io/
+//     (the old path address https://<grid>.cloudgrid.io/<slug> redirects there)
 //   - runtime (app/agent):      flat platform host
 //       https://<slug>--<grid>.cloudgrid.io
 // The old nested `<slug>.<grid>.cloudgrid.io` host is retired — it falls outside
 // the single `*.cloudgrid.io` platform wildcard, so it has no cert and no ingress
 // (matches `composeFlatEntityHost`).
 // Anonymous drops are grid-less in the response (`grid: null`); they live under
-// the Guest Org, so the apex slug is the constant `guest`.
+// the Guest Org, so the grid slug is the constant `guest`.
 function composePlugUrl(data) {
   const slug = data?.slug;
   if (!slug) return null;
@@ -448,8 +525,8 @@ function composePlugUrl(data) {
   if (kind === "app" || kind === "agent") {
     return `https://${slug}--${grid}.cloudgrid.io`;
   }
-  // inspiration (and any unknown/static kind) — path-based at the org apex.
-  return `https://${grid}.cloudgrid.io/${slug}`;
+  // inspiration (and any unknown/static kind) — its own host, ending in `/`.
+  return `https://${slug}--${grid}.cloudgrid.io/`;
 }
 
 // Parse the top-level `name:` from a cloudgrid.yaml manifest (issue #48). The
@@ -957,9 +1034,7 @@ export async function runPull(ctx, { claim_token, claim_url, entity_id, grid } =
     // in-flow grid creation instead of the misleading "no push access" advice.
     if (isNoActiveGridCode(code)) {
       return {
-        text:
-          "The account has no grid yet. Do not send the user to the console — create one from here: " +
-          "suggest a short slug, confirm it with the user, call grid_create_grid, then re-call grid_pull.",
+        text: needsGridCreateText(await fetchGridSuggestion(token), "grid_pull"),
         structured: { needs_grid_create: true },
       };
     }
@@ -1672,7 +1747,7 @@ export function errorGuidance({ status, code, edition, isEdit, isAnon, signedIn 
     // grid at all. The generic pull/pickup hint here sent a first-time user in
     // circles (field bug 2026-07-27); route them to in-flow grid creation instead.
     if (isNoActiveGridCode(code)) {
-      return "The account has no grid yet. Do not send the user to the console — create one from here: suggest a short slug, confirm it with the user, call grid_create_grid, then re-call grid_plug with grid: <slug>.";
+      return "The account has no grid yet, and a grid is required before anything can go live. A grid is the user's workspace for all their apps, named for the user or their team, never after the app or project being plugged. Do not send the user to the console — create one from here: suggest a short slug for the user or their team, confirm it with the user, call grid_create_grid, then re-call grid_plug with grid: <slug>.";
     }
     return "You lack the role to plug this target. To get push access to the SAME entity, use `grid_collab` — it grants permission only and fetches nothing, so run `grid_pull` again once it is granted (if the owner gates access, it becomes a request they approve). To make your own separate copy (a fork), use `grid_pickup`.";
   }
@@ -3607,7 +3682,7 @@ export async function runSource(ctx, { entity_id, url, grid, slug } = {}) {
   } else if (last?.url && (!entity_id || last.entity_id === entity_id)) {
     target = last.url;
   } else if (grid && slug) {
-    // Inspirations/HTML drops are path-based at the org apex.
+    // Inspirations/HTML drops are served on their own host.
     target = composePlugUrl({ slug, grid });
   }
   // Only an entity_id (a fresh session, #489): the pickup contract names its

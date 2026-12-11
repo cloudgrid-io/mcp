@@ -234,3 +234,51 @@ test("a client_name is bounded and stripped of control characters", async () => 
   assert.ok(body.client_name.length <= 80);
   assert.ok(body.client_name.startsWith("A B C"));
 });
+
+// cloudgrid#7445 / cloudgrid-console#1256 B1 — the sign-in link names the AI
+// tool, read from the redirect the client registered (never the self-asserted
+// client_name), so the Console's signed-in page can say "Go back to Claude".
+// Only a known host or desktop scheme adds `tool`; the API narrows it again.
+function signInLink(text) {
+  const m = text.match(/id="go" href="([^"]+)"/);
+  return m ? new URL(m[1].replace(/&amp;/g, "&")) : null;
+}
+
+test("the sign-in link names the tool for a claude.ai redirect", async () => {
+  const { body } = await register({ redirect_uris: [CLAUDE_CALLBACK], client_name: "ChatGPT" });
+  const { text } = await authorize(body.client_id, CLAUDE_CALLBACK);
+  const link = signInLink(text);
+  assert.ok(link, "the page has a sign-in link");
+  assert.equal(link.searchParams.get("tool"), "claude");
+  assert.equal(link.searchParams.get("source"), "mcp");
+  assert.equal(link.searchParams.get("arrival"), "ai_tool");
+});
+
+test("the sign-in link names the tool for a chatgpt.com redirect", async () => {
+  const cb = "https://chatgpt.com/connector_platform_oauth_redirect";
+  const { body } = await register({ redirect_uris: [cb] });
+  const { text } = await authorize(body.client_id, cb);
+  assert.equal(signInLink(text)?.searchParams.get("tool"), "chatgpt");
+});
+
+test("the sign-in link names Cursor for its desktop scheme", async () => {
+  const { body } = await register({ redirect_uris: [CURSOR_CALLBACK] });
+  const { text } = await authorize(body.client_id, CURSOR_CALLBACK);
+  assert.equal(signInLink(text)?.searchParams.get("tool"), "cursor");
+});
+
+test("an unknown redirect host adds no tool, whatever the client calls itself", async () => {
+  const cb = "https://example.com/oauth/callback";
+  const { body } = await register({ redirect_uris: [cb], client_name: "Claude" });
+  const { text } = await authorize(body.client_id, cb);
+  const link = signInLink(text);
+  assert.ok(link);
+  assert.equal(link.searchParams.has("tool"), false);
+});
+
+test("a look-alike host adds no tool", async () => {
+  const cb = "https://claude.ai.example.com/callback";
+  const { body } = await register({ redirect_uris: [cb] });
+  const { text } = await authorize(body.client_id, cb);
+  assert.equal(signInLink(text)?.searchParams.has("tool"), false);
+});
