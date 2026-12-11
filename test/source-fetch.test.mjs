@@ -58,7 +58,7 @@ function makeServer() {
 function makeCtx({ token = null, edition = "web", lastDrop = null } = {}) {
   return {
     edition,
-    state: { pendingLoginCode: null, lastAnonClaim: null, lastDrop, anonCookie: null },
+    state: { pendingLoginCode: null, lastDrop },
     canOpenBrowser: false,
     getToken: async () => token,
     getActiveGrid: async () => null,

@@ -54,7 +54,7 @@ function inspect(edition, ctxExtra = {}) {
   }, {
     edition,
     canOpenBrowser: false,
-    state: { pendingLoginCode: null, lastAnonClaim: null, lastDrop: null, anonCookie: null },
+    state: { pendingLoginCode: null, lastDrop: null },
     getToken: async () => "jwt",
     getActiveGrid: async () => null,
     saveToken: async () => ({}),

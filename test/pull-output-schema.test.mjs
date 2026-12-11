@@ -31,7 +31,7 @@ globalThis.fetch = async () =>
 function makeCtx() {
   return {
     edition: "web",
-    state: { pendingLoginCode: null, lastAnonClaim: null, lastDrop: null, anonCookie: null },
+    state: { pendingLoginCode: null, lastDrop: null },
     canOpenBrowser: false,
     getToken: async () => "fake-jwt",
     getActiveGrid: async () => "grid-a",

@@ -12,10 +12,10 @@ function check(label, cond) {
   if (!cond) failures++;
 }
 
-function makeCtx({ token = null, edition = "local" } = {}) {
+function makeCtx({ token = "jwt-c", edition = "local" } = {}) {
   return {
     edition,
-    state: { pendingLoginCode: null, lastAnonClaim: null, lastDrop: null, anonCookie: null },
+    state: { pendingLoginCode: null, lastDrop: null },
     canOpenBrowser: false,
     getToken: async () => token,
     getActiveGrid: async () => null,
@@ -32,12 +32,14 @@ globalThis.fetch = async (url, opts = {}) => {
   const form = opts.body instanceof FormData ? opts.body : null;
   calls.push({ url: String(url), headers: opts.headers || {}, form });
   return new Response(
-    JSON.stringify({ url: "https://guest.cloudgrid.io/s", slug: "s", grid: null, entity_id: "e1" }),
+    JSON.stringify({ url: "https://s--g1.cloudgrid.io/", slug: "s", grid: "g1", entity_id: "e1" }),
     { status: 200, headers: { "content-type": "application/json" } },
   );
 };
 
-const lastForm = () => calls[calls.length - 1].form;
+const lastForm = () => [...calls].reverse().find((c) => c.form)?.form;
+// Plug POSTs only (a signed-in plug may follow its POST with a visibility read).
+const plugPosts = () => calls.filter((c) => c.form).length;
 // Read the Blob type + text of the "artifact" form part.
 async function artifactPart() {
   const part = lastForm().get("artifact");
@@ -51,9 +53,9 @@ try {
   // 1. base64-of-HTML passed as `html` → decoded, published as text/html, NOT wrapped.
   {
     const b64 = Buffer.from(FULL_HTML, "utf8").toString("base64");
-    const before = calls.length;
-    await runPlug(makeCtx(), { html: b64, anon: true });
-    check("base64 html → published (a fetch happened)", calls.length === before + 1);
+    const before = plugPosts();
+    await runPlug(makeCtx(), { html: b64 });
+    check("base64 html → published (a fetch happened)", plugPosts() === before + 1);
     const { type, text } = await artifactPart();
     check("base64 html → text/html", type === "text/html");
     check("base64 html → materialized as index.html", lastForm().get("artifact").name === "index.html");
@@ -67,7 +69,7 @@ try {
     const before = calls.length;
     let err = null;
     try {
-      await runPlug(makeCtx(), { html: notHtml, anon: true });
+      await runPlug(makeCtx(), { html: notHtml });
     } catch (e) {
       err = e;
     }
@@ -78,9 +80,9 @@ try {
 
   // 3. Small HTML fragment/snippet → still wrapped-and-published.
   {
-    const before = calls.length;
-    await runPlug(makeCtx(), { html: "<h1>hello snippet</h1>", anon: true });
-    check("small fragment → published", calls.length === before + 1);
+    const before = plugPosts();
+    await runPlug(makeCtx(), { html: "<h1>hello snippet</h1>" });
+    check("small fragment → published", plugPosts() === before + 1);
     const { type, text } = await artifactPart();
     check("small fragment → text/html", type === "text/html");
     check("small fragment → wrapped in a full document", /^<!doctype html>/i.test(text) && text.includes("hello snippet"));
@@ -93,7 +95,7 @@ try {
     const before = calls.length;
     let err = null;
     try {
-      await runPlug(makeCtx(), { html: "@/home/claude/deck.html", anon: true });
+      await runPlug(makeCtx(), { html: "@/home/claude/deck.html" });
     } catch (e) {
       err = e;
     }
@@ -102,7 +104,7 @@ try {
 
     let err2 = null;
     try {
-      await runPlug(makeCtx(), { html: "/home/claude/missing.html", anon: true });
+      await runPlug(makeCtx(), { html: "/home/claude/missing.html" });
     } catch (e) {
       err2 = e;
     }
@@ -113,24 +115,25 @@ try {
   {
     let err = null;
     try {
-      await runPlug(makeCtx({ edition: "web" }), { html: "/home/claude/deck.html", anon: true });
+      await runPlug(makeCtx({ edition: "web" }), { html: "/home/claude/deck.html" });
     } catch (e) {
       err = e;
     }
     check("web path-looking html → error mentions inline HTML", /raw HTML inline/i.test(err?.message || ""));
   }
 
-  // 6. Auth-aware inline size cap.
+  // 6. Inline size cap.
   {
-    // anon inline > 2MB → anon message.
+    // Signed out → refused before any size check or request.
     const big = "<!doctype html><html><body>" + "a".repeat(2_100_000) + "</body></html>";
     let err = null;
+    const before0 = calls.length;
     try {
-      await runPlug(makeCtx(), { html: big, anon: true });
+      await runPlug(makeCtx({ token: null }), { html: big });
     } catch (e) {
       err = e;
     }
-    check("anon inline > 2MB → throws anon message", /Anonymous drops are capped at 2 MB/.test(err?.message || ""));
+    check("signed-out inline → sign-in message, nothing sent", /needs a signed-in CloudGrid account/.test(err?.message || "") && calls.length === before0);
 
     // authed inline between 2MB and AUTHED cap → allowed.
     const before = calls.length;

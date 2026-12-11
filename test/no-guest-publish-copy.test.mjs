@@ -1,7 +1,7 @@
 // #395 — agent-facing copy must not offer a guest publish.
 //
-// Since #396 a signed-out create returns needs_auth and publishes nothing, even
-// with anon: true. Any copy that still offers "plug it as a guest" is a dead
+// Since #396 a signed-out create returns needs_auth and publishes nothing, and
+// since #522 no tool takes anon, owner_token, claim_token or claim_url. Any copy that still offers "plug it as a guest" is a dead
 // end: the model offers it, the user picks it, and the next call is refused.
 // This test pins every surface a model reads — the hosted server instructions,
 // the grid_plug description and schema, the playbook, the skills — so the old
@@ -57,7 +57,7 @@ for (const edition of ["web", "local"]) {
   };
   registerTools(server, {
     edition,
-    state: { pendingLoginCode: null, lastAnonClaim: null, lastDrop: null, anonCookie: null },
+    state: { pendingLoginCode: null, lastDrop: null },
     canOpenBrowser: false,
     getToken: async () => null,
     getActiveGrid: async () => null,
@@ -86,9 +86,14 @@ for (const edition of ["web", "local"]) {
     noGuest(`[${edition}] grid_plug output "${field}"`, schema?.description || "");
   }
 
-  const anonDesc = plug.inputSchema?.anon?.description || "";
-  if (plug.inputSchema?.anon) {
-    check(`[${edition}] anon field says it does not publish`, /does not publish/i.test(anonDesc));
+  for (const f of ["anon", "owner_token"]) {
+    check(`[${edition}] grid_plug has no ${f} input`, !(f in (plug.inputSchema || {})));
+  }
+  for (const f of ["owner_token", "claim_url", "claim_message"]) {
+    check(`[${edition}] grid_plug has no ${f} output`, !(f in (plug.outputSchema || {})));
+  }
+  for (const f of ["claim_token", "claim_url"]) {
+    check(`[${edition}] grid_pull has no ${f} input`, !(f in (configs.grid_pull?.inputSchema || {})));
   }
   const needsAuth = plug.outputSchema?.needs_auth?.description || "";
   check(
@@ -103,11 +108,12 @@ for (const edition of ["web", "local"]) {
     noGuest(`[${edition}] ${name} description`, cfg?.description || "");
   }
 
-  // The live signed-out prompt: names grid_login, offers nothing else.
-  for (const input of [{ html: "<h1>hi</h1>" }, { html: "<h1>hi</h1>", anon: true }]) {
+  // The live signed-out prompt: names grid_login, offers nothing else. A
+  // re-plug signed out is refused the same way as a create.
+  for (const input of [{ html: "<h1>hi</h1>" }, { html: "<h1>hi</h1>", target_entity_id: "ent_x" }]) {
     const res = await handlers.grid_plug(input);
     const text = res?.content?.[0]?.text ?? "";
-    const tag = input.anon ? " (anon: true)" : "";
+    const tag = input.target_entity_id ? " (re-plug)" : "";
     check(`[${edition}] signed-out plug${tag} returns needs_auth`, res?.structuredContent?.needs_auth === true);
     check(
       `[${edition}] signed-out prompt${tag} names ${edition === "web" ? "the connector sign-in" : "grid_login"}`,
@@ -123,7 +129,6 @@ const FILES = [
   "src/corpus/playbook.md",
   "src/corpus/skill-plug.md",
   "src/corpus/skill-login.md",
-  "src/corpus/skill-claim.md",
   "src/corpus/skills-readme.md",
   "README.md",
   "REMOTE.md",
@@ -135,9 +140,9 @@ const playbook = readFileSync(new URL("../src/corpus/playbook.md", import.meta.u
 const rule17 = playbook.match(/^17\..*$/m)?.[0] || "";
 check("playbook rule 17 exists", rule17.length > 0);
 check("playbook rule 17 routes to grid_login", /grid_login/.test(rule17));
-check("playbook rule 17 says never pass anon: true", /never pass anon: true/i.test(rule17));
-check("playbook rule 17 keeps the owner_token edit path", /owner_token/.test(rule17));
-check("playbook rule 17 keeps the claim_token claim path", /claim_token/.test(rule17));
+check("playbook rule 17 says a signed-out plug publishes nothing", /needs_auth and publishes nothing/.test(rule17));
+check("playbook rule 17 has no token or anon path", !/anon|owner_token|claim_token|claim|outside (a|any) grid/i.test(rule17));
+check("playbook rule 7 states sign-in plainly", /Every publish needs sign-in/.test(playbook));
 
 console.log(failures ? `\n${failures} failure(s)` : "\nall no-guest-publish-copy checks passed");
 process.exit(failures ? 1 : 0);

@@ -87,9 +87,8 @@ How each AI tool is asked to sign in depends on the client (`authMode` in
   `_meta["mcp/www_authenticate"]`.
 
 `clientInfo` only picks the signal: a protected call without a valid token is
-refused in every mode, so nothing is published signed out. A signed-in user may plug an entity outside their grid; later,
-only its owner can claim it into a grid of their choosing (`grid_pull` with its
-`claim_token`), and it can be re-plugged in place with its `owner_token`.
+refused in every mode, so nothing is published signed out. Every plug and
+re-plug goes through the signed-in account.
 
 ## What leaves the server
 
@@ -102,18 +101,18 @@ Both reach the CloudGrid team through the API; a signed-out `grid_note` returns
 `needs_auth` and sends nothing. There is no session log on either edition, and
 no tool takes the user's request or a summary of the session as a parameter.
 
-## Trusted-server credential (per-user cap)
+## Trusted-server credential
 
-Drops plugged outside a grid are capped per IP. A shared host sends them all from one
-egress IP, so the cap is hit quickly. Provision this host as a trusted server and
-the platform keys the cap on the per-user id instead:
+The web edition can be provisioned as a trusted server. A signed-out failure
+report (`grid_report`) then carries the session's opaque per-user id, so the
+platform does not attribute every report to the host's shared egress IP:
 
 - Set `MCP_TRUSTED_SERVER_SECRET` in the deployment env (the secret the CloudGrid
-  API validates against, issued by CloudGrid). When set, the web edition sends, on such drops:
+  API validates against, issued by CloudGrid). When set, the web edition sends:
   - `X-CloudGrid-Trusted-Server-Auth: <MCP_TRUSTED_SERVER_SECRET>`
   - `X-CloudGrid-Trusted-Server-End-User: <MCP session id>` (stable, opaque per session)
-- A missing or wrong secret falls back to the per-IP cap server-side (never an error),
-  so it is safe to deploy before the Secret is provisioned.
+- A missing or wrong secret is never an error, so it is safe to deploy before
+  the Secret is provisioned.
 
 ## Transport-level OAuth (native Connect)
 

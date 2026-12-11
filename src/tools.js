@@ -3,7 +3,7 @@
 // Two editions register from here:
 //   - local (stdio): full toolset, including the CLI-wrapping tools. Identity
 //     comes from ~/.cloudgrid/credentials.
-//   - web (HTTP, hosted): the light, CLI-free toolset (plug, claim, login).
+//   - web (HTTP, hosted): the light, CLI-free toolset (plug, pull, sign-in).
 //     Identity is a per-session token held in memory.
 //
 // The difference is injected as a `ctx` object, so the tool logic is written once.

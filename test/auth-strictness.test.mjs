@@ -122,7 +122,7 @@ function makeJwt(claims) {
     const validToken = makeJwt({ sub: "u_test", email: "test@example.com", exp: Math.floor(Date.now() / 1000) + 3600 });
     const ctx3 = {
       edition: "local",
-      state: { pendingLoginCode: null, lastAnonClaim: null, lastDrop: null, anonCookie: null },
+      state: { pendingLoginCode: null, lastDrop: null },
       canOpenBrowser: false,
       getToken: async () => validToken,
       getActiveGrid: async () => "my-grid",
@@ -157,7 +157,8 @@ function makeJwt(claims) {
   check("5a. 401-create guidance: no 'anon: true' offer", !/anon:\s*true/i.test(msg));
   check("5b. 401-create guidance: does not offer anonymous as recovery", !/OR publish anonymously/i.test(msg) && !/re-call.*anon/i.test(msg));
   check("5c. 401-create guidance: mentions grid_login", /grid_login/.test(msg));
-  check("5d. 401-create guidance: prohibits anonymous as auth fallback", /do not offer anonymous/i.test(msg));
+  check("5d. 401-create guidance: names no sign-in-free path", !/anonym|guest/i.test(msg));
+  check("5e. 401-edit guidance: names no token", !/owner_token|claim_token|anonym/i.test(errorGuidance({ status: 401, isEdit: true })));
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════

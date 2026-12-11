@@ -1,5 +1,4 @@
-// Shared helpers for the live smoke scripts (smoke-drop, smoke-redrop,
-// smoke-claim). These run against the live API on demand and are not in CI.
+// Shared helpers for the live smoke scripts (smoke-drop). These run against the live API on demand and are not in CI.
 //
 // Secrets come only from environment variables. Nothing here prints a token:
 // every tool output goes through redact() before it is logged.

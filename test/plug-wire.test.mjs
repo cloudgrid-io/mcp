@@ -2,9 +2,8 @@
 // Mocks global fetch and asserts EXACTLY what runPlug puts on the wire — both via
 // the inline `html` single-file path (the folded-in old drop behavior) and via
 // `artifact_files`:
-//   - create: no target_entity_id; anon create persists the owner_token.
-//   - re-plug: target_entity_id (+ owner_token on the anon wire, and NO
-//     Authorization header) → the same entity is updated in place.
+//   - create: no target_entity_id; signed out, nothing is sent.
+//   - re-plug: target_entity_id → the same entity is updated in place.
 //   - authed re-plug: Authorization + target_entity_id + a cloudgrid.yaml part
 //     (the authed update path requires one on the wire).
 //   - explicit target_entity_id semantics; 409 EDIT_REJECTED surfaces an error
@@ -38,7 +37,7 @@ function urlHostsIn(text) {
 function makeCtx({ token = null, edition = "web" } = {}) {
   return {
     edition,
-    state: { pendingLoginCode: null, lastAnonClaim: null, lastDrop: null, anonCookie: null },
+    state: { pendingLoginCode: null, lastDrop: null },
     canOpenBrowser: false,
     getToken: async () => token,
     getActiveGrid: async () => null,
@@ -113,94 +112,57 @@ try {
     );
   }
 
-  // ── html single-file publish: anon create → re-plug (owner-token wire) ──────
-  // The inline `html` path is the old drop behavior folded into runPlug: one
-  // index.html artifact, anon claim handle, in-place re-plug by target_entity_id.
-  const anonCtx = makeCtx();
-  replies = [
-    {
-      status: 201,
-      body: {
-        entity_id: "ent-1",
-        slug: "s1",
-        grid: null,
-        url: "https://guest.cloudgrid.io/s1",
-        owner_token: "tok-A",
-        claim_url: "https://console.cloudgrid.io/claim?token=tok-A",
-        claim_message: "Sign in within 7 days.",
-        status: "live",
-      },
-    },
-  ];
-  const c1 = await runPlug(anonCtx, { html: "<h1>v1</h1>", anon: true });
-  check("html anon create materializes ONE index.html artifact", (() => {
-    const parts = lastCall().form.getAll("artifact");
-    return parts.length === 1 && parts[0].name === "index.html";
-  })());
-  check("html anon create sends the artifact as text/html", lastCall().form.get("artifact")?.type === "text/html");
-  check("html anon create sends NO target_entity_id", formField("target_entity_id") === null);
-  check("html anon create sends NO owner_token", formField("owner_token") === null);
-  check("html anon create sends NO Authorization", !("Authorization" in lastCall().headers));
-  check("html anon create surfaces entity_id", c1.structured.entity_id === "ent-1");
-  check("html anon create surfaces owner_token", c1.structured.owner_token === "tok-A");
-  check("html anon create persists the owner_token in state", anonCtx.state.lastDrop.owner_token === "tok-A");
-  check("html anon create arms the claim with the owner token", anonCtx.state.lastAnonClaim.token === "tok-A");
-  check("html anon create says Live", /^Live:/m.test(c1.text));
+  // ── Signed out: nothing is published, create or re-plug (#522) ────────────
+  // Every plug rides the signed-in account. There is no token-based wire: a
+  // signed-out create or re-plug errors client-side and makes no network call.
+  for (const [label, input] of [
+    ["create", { html: "<h1>x</h1>" }],
+    ["re-plug", { html: "<h1>x</h1>", target_entity_id: "ent-9" }],
+    ["re-plug with a stray owner_token", { html: "<h1>x</h1>", target_entity_id: "ent-9", owner_token: "tok-X" }],
+    ["create with a stray anon: true", { html: "<h1>x</h1>", anon: true }],
+  ]) {
+    const before = calls.length;
+    let err = null;
+    try {
+      await runPlug(makeCtx(), input);
+    } catch (e) {
+      err = e;
+    }
+    check(`signed-out ${label} errors with a sign-in message`, err !== null && /needs a signed-in CloudGrid account/.test(err.message ?? ""));
+    check(`signed-out ${label} names no token`, !/owner_token|claim/.test(err?.message ?? ""));
+    check(`signed-out ${label} makes no network call`, calls.length === before);
+  }
 
-  replies = [
-    {
-      status: 201,
-      body: {
-        entity_id: "ent-1",
-        slug: "s1",
-        grid: "guest",
-        url: "https://guest.cloudgrid.io/s1",
-        owner_token: "tok-B",
-        status: "live",
-      },
-    },
-  ];
-  const c2 = await runPlug(anonCtx, { html: "<h1>v2</h1>", anon: true, target_entity_id: "ent-1" });
-  check("html anon re-plug targets the SAME entity", formField("target_entity_id") === "ent-1");
-  check("html anon re-plug recovers the owner_token from session", formField("owner_token") === "tok-A");
-  check("html anon re-plug sends NO Authorization header", !("Authorization" in lastCall().headers));
-  check("html anon re-plug keeps the URL", c2.structured.url === "https://guest.cloudgrid.io/s1");
-  check("html anon re-plug says Updated in place", /Updated in place/.test(c2.text));
-  check("refreshed owner_token REPLACES the stored one", anonCtx.state.lastDrop.owner_token === "tok-B");
-  check("refreshed owner_token also feeds the claim", anonCtx.state.lastAnonClaim.token === "tok-B");
-
-  // No target → a fresh create (a new entity, new URL).
-  replies = [
-    { status: 201, body: { entity_id: "ent-2", slug: "s2", grid: null, url: "https://guest.cloudgrid.io/s2", owner_token: "tok-C", status: "live" } },
-  ];
-  const c3 = await runPlug(anonCtx, { html: "<h1>v3</h1>", anon: true });
-  check("no target_entity_id → a real create (no target sent)", formField("target_entity_id") === null);
-  check("create returns a NEW entity", c3.structured.entity_id === "ent-2");
+  // A stray owner_token from an old client never rides the wire on a signed-in re-plug.
+  {
+    const ctxStray = makeCtx({ token: "jwt-s", edition: "local" });
+    ctxStray.getActiveGrid = async () => "atomic";
+    replies = [
+      { status: 202, body: { entity_id: "ent-s", slug: "ss", grid: "atomic", url: "https://ss--atomic.cloudgrid.io/", owner_token: "tok-S", claim_url: "https://x/claim?token=tok-S", status: "live" } },
+    ];
+    const r = await runPlug(ctxStray, { html: "<h1>v</h1>", target_entity_id: "ent-s", owner_token: "tok-old" });
+    check("signed-in re-plug sends no owner_token part", formField("owner_token") === null);
+    check("signed-in re-plug sends Authorization", lastCall().headers.Authorization === "Bearer jwt-s");
+    check("result carries no owner_token / claim_url", !("owner_token" in r.structured) && !("claim_url" in r.structured) && !("claim_message" in r.structured));
+    check("session state keeps no owner_token", !("owner_token" in (ctxStray.state.lastDrop || {})));
+  }
 
   // 409 EDIT_REJECTED on a re-plug → clear error, never a silent create.
-  replies = [
-    { status: 409, body: { error: { code: "EDIT_REJECTED", message: "This inspiration can no longer be edited in place." } } },
-  ];
-  let editErr = null;
-  try {
-    await runPlug(anonCtx, { html: "<h1>v4</h1>", anon: true, target_entity_id: "ent-1", owner_token: "tok-B" });
-  } catch (e) {
-    editErr = e;
+  {
+    const ctx409 = makeCtx({ token: "jwt-409", edition: "local" });
+    ctx409.getActiveGrid = async () => "atomic";
+    replies = [
+      { status: 409, body: { error: { code: "EDIT_REJECTED", message: "This inspiration can no longer be edited in place." } } },
+    ];
+    let editErr = null;
+    try {
+      await runPlug(ctx409, { html: "<h1>v4</h1>", target_entity_id: "ent-1" });
+    } catch (e) {
+      editErr = e;
+    }
+    check("409 EDIT_REJECTED surfaces an error (no silent create)", editErr !== null);
+    check("409 error explains the entity cannot be updated", (editErr?.message ?? "").includes("cannot be updated right now"));
   }
-  check("409 EDIT_REJECTED surfaces an error (no silent create)", editErr !== null);
-  check("409 error explains the entity cannot be updated", (editErr?.message ?? "").includes("cannot be updated right now"));
-
-  // Explicit target with no way to authorize → client-side error, no call.
-  const bareCtx = makeCtx();
-  const callsBefore = calls.length;
-  let bareErr = null;
-  try {
-    await runPlug(bareCtx, { html: "<h1>x</h1>", anon: true, target_entity_id: "ent-9" });
-  } catch (e) {
-    bareErr = e;
-  }
-  check("anon explicit target without owner_token errors", bareErr !== null && (bareErr.message ?? "").includes("owner_token"));
-  check("…and makes no network call", calls.length === callsBefore);
 
   // ── html authed create → authed re-plug ─────────────────────────────────────
   // Local edition with a resolvable active grid (the normal case): the re-plug
@@ -295,14 +257,12 @@ try {
   }
 
   // ── runPlug: artifact_files wire (hosted) ──────────────────────────────────
-  const plugCtx = makeCtx();
+  const plugCtx = makeCtx({ token: "jwt-p" });
+  plugCtx.getActiveGrid = async () => "acme";
   replies = [
     {
       status: 201,
-      body: {
-        entity_id: "ent-4", slug: "s4", grid: null, url: "https://guest.cloudgrid.io/s4",
-        owner_token: "tok-P", claim_url: "https://console.cloudgrid.io/claim?token=tok-P", status: "live",
-      },
+      body: { entity_id: "ent-4", slug: "s4", grid: "acme", url: "https://s4--acme.cloudgrid.io/", status: "live" },
     },
   ];
   const p1 = await runPlug(plugCtx, {
@@ -318,22 +278,8 @@ try {
     check("plug create decodes base64 entries", (await parts[1].arrayBuffer()).byteLength === 3);
     check("plug create sends the kind hint (create wire)", formField("kind_hint") === "inspiration");
     check("plug create sends no target", formField("target_entity_id") === null);
-    check("plug returns the re-plug handle", p1.structured.entity_id === "ent-4" && p1.structured.owner_token === "tok-P");
+    check("plug returns the re-plug handle", p1.structured.entity_id === "ent-4");
   }
-
-  // Anon re-plug via runPlug: explicit target + owner_token from session state.
-  replies = [
-    { status: 201, body: { entity_id: "ent-4", slug: "s4", grid: "guest", url: "https://guest.cloudgrid.io/s4", owner_token: "tok-Q", status: "live" } },
-  ];
-  const p2 = await runPlug(plugCtx, {
-    artifact_files: [{ path: "index.html", content: "<h1>v2</h1>" }],
-    target_entity_id: "ent-4",
-  });
-  check("plug anon re-plug sends target_entity_id", formField("target_entity_id") === "ent-4");
-  check("plug anon re-plug recovers owner_token from session", formField("owner_token") === "tok-P");
-  check("plug anon re-plug has NO Authorization", !("Authorization" in lastCall().headers));
-  check("plug anon re-plug refreshes the stored token", plugCtx.state.lastDrop.owner_token === "tok-Q");
-  check("plug re-plug keeps url + reports live status", p2.structured.url === "https://guest.cloudgrid.io/s4" && p2.structured.status === "live");
 
   // Authed re-plug via runPlug: yaml part required on the authed update wire.
   const plugAuthed = makeCtx({ token: "jwt-2", edition: "local" });

@@ -142,7 +142,7 @@ try {
     resetApi();
     const ctx = {
       edition,
-      state: { pendingLoginCode: null, lastAnonClaim: null, lastDrop: null, anonCookie: null },
+      state: { pendingLoginCode: null, lastDrop: null },
       canOpenBrowser: false,
       getToken: async () => "tok",
       getActiveGrid: async () => null,

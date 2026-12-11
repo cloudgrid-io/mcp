@@ -155,7 +155,7 @@ function makeServer() {
 }
 const ctx = {
   edition: "web",
-  state: { pendingLoginCode: null, lastAnonClaim: null, lastDrop: null, anonCookie: null },
+  state: { pendingLoginCode: null, lastDrop: null },
   canOpenBrowser: false,
   getToken: async () => null,
   getActiveGrid: async () => null,

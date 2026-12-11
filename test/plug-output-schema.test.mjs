@@ -43,7 +43,7 @@ globalThis.fetch = async (url) => {
 function makeCtx() {
   return {
     edition: "web",
-    state: { pendingLoginCode: null, lastAnonClaim: null, lastDrop: null, anonCookie: null },
+    state: { pendingLoginCode: null, lastDrop: null },
     canOpenBrowser: false,
     getToken: async () => "fake-jwt", // signed in → picker fires for >1 grid
     getActiveGrid: async () => "grid-a",

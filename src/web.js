@@ -199,10 +199,9 @@ const refreshStore = createRefresh(process.env);
 const ACCESS_TOKEN_TTL_NO_REFRESH_S = envInt(process.env, "MCP_ACCESS_TOKEN_TTL_S", 30 * 24 * 3600);
 const ACCESS_TOKEN_TTL_S = refreshStore ? envInt(process.env, "MCP_ACCESS_TOKEN_TTL_S", 3600) : ACCESS_TOKEN_TTL_NO_REFRESH_S;
 
-// The trusted-server credential, if this host is provisioned as one. Sent on
-// anonymous drops so the platform keys the anon-drop cap on the per-user id rather
-// than the shared cluster egress IP. Missing/bad secret falls back to the IP cap
-// server-side, so it is safe to leave unset.
+// The trusted-server credential, if this host is provisioned as one. Sent on a
+// signed-out error report so the platform can attribute it to the session's
+// per-user id rather than the shared egress IP. Safe to leave unset.
 const TRUSTED_SERVER_SECRET = process.env.MCP_TRUSTED_SERVER_SECRET || null;
 
 // --- Edge limits -------------------------------------------------------------
@@ -282,7 +281,7 @@ function negotiateProtocol(requested) {
 function makeWebContext(sessionId, identity) {
   return {
     edition: "web",
-    state: { pendingLoginCode: null, lastAnonClaim: null, lastDrop: null, anonCookie: null },
+    state: { pendingLoginCode: null, lastDrop: null },
     canOpenBrowser: false,
     identity,
     getToken: identity.getToken,
@@ -472,7 +471,7 @@ function bindRequestIdentity(req, sessionId, principal, res) {
   }
   if (!ctx.boundSub) {
     ctx.boundSub = principal.sub;
-    ctx.state = { pendingLoginCode: null, lastAnonClaim: null, lastDrop: null, anonCookie: null, client: ctx.state.client };
+    ctx.state = { pendingLoginCode: null, lastDrop: null, client: ctx.state.client };
   }
   ctx.identity.captureTransportToken(principal.platformToken);
   return true;

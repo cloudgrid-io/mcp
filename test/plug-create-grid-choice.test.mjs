@@ -43,7 +43,7 @@ function check(label, cond) {
 function makeCtx({ token = "jwt", edition = "local", activeGrid = null } = {}) {
   return {
     edition,
-    state: { pendingLoginCode: null, lastAnonClaim: null, lastDrop: null, anonCookie: null },
+    state: { pendingLoginCode: null, lastDrop: null },
     canOpenBrowser: false,
     getToken: async () => token,
     getActiveGrid: async () => activeGrid,
@@ -191,7 +191,7 @@ try {
   function gateCtx({ edition }) {
     return {
       edition,
-      state: { pendingLoginCode: null, lastAnonClaim: null, lastDrop: null, anonCookie: null, authChoiceOffered: false },
+      state: { pendingLoginCode: null, lastDrop: null },
       canOpenBrowser: false,
       getToken: async () => "jwt",
       // LOCAL persists an active grid; HOSTED returns null (src/web.js:87).

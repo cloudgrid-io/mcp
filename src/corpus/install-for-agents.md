@@ -32,7 +32,6 @@ The skills live in this repo, one directory per skill, each with a `SKILL.md`.
 Load the `SKILL.md` for the action the user wants:
 
 - `skills/login/SKILL.md` — sign in, with or without the CLI
-- `skills/claim/SKILL.md` — claim an anonymous drop into the account
 - `skills/init/SKILL.md` — scaffold a new app or agent
 - `skills/plug/SKILL.md` — share a single HTML page or deploy a directory/URL, get a URL
 - `skills/logs/SKILL.md` — tail logs

@@ -20,7 +20,7 @@ const check = (label, cond) => { console.log(`${cond ? "ok  " : "FAIL"} ${label}
 function makeCtx({ edition = "web", token = "tok", grid = "acme", lastDrop = null } = {}) {
   return {
     edition,
-    state: { pendingLoginCode: null, lastAnonClaim: null, lastDrop, anonCookie: null },
+    state: { pendingLoginCode: null, lastDrop },
     getToken: async () => token,
     getActiveGrid: async () => grid,
     // Tiny budgets so tests never sleep for real.

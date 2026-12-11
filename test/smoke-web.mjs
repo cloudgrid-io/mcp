@@ -1,5 +1,5 @@
 // Web edition smoke: spawn src/web.js, connect with the MCP Streamable HTTP
-// client, confirm the light toolset, and do an anonymous drop over HTTP.
+// client, confirm the light toolset, and check a signed-out plug is refused.
 // Run from mcp-server: node test/smoke-web.mjs
 
 import { spawn } from "node:child_process";
@@ -116,23 +116,23 @@ try {
   check("web deploy `html` desc mentions self-contained/inline", /self-contained|inline/i.test(plugProps.html?.description ?? ""));
   check("web deploy has `artifact_files` param", "artifact_files" in plugProps);
   check("web deploy has `target_entity_id` param", "target_entity_id" in plugProps);
-  check("web deploy has `owner_token` param", "owner_token" in plugProps);
+  check("web deploy has no `owner_token` or `anon` param", !("owner_token" in plugProps) && !("anon" in plugProps));
 
   // CREATE REQUIRES SIGN-IN (#395, #5783): a signed-out create over the real
   // HTTP transport is refused with HTTP 401 and a sign-in challenge before any
-  // tool runs, so nothing can be published — even with anon: true.
+  // tool runs, so nothing can be published.
   for (const attempt of ["first", "second"]) {
     let status = null;
     let published = false;
     try {
-      const r = await client.callTool({ name: "grid_plug", arguments: { html: "<h1>web edition smoke</h1>", anon: true } });
+      const r = await client.callTool({ name: "grid_plug", arguments: { html: "<h1>web edition smoke</h1>" } });
       published = /https:\/\/[^\s"]*\.cloudgrid\.io\//.test(JSON.stringify(r)) || /\bLive:\s*https/i.test(r.content?.[0]?.text ?? "");
     } catch (err) {
       status = err?.code ?? (/(\b401\b)/.test(String(err?.message)) ? 401 : null);
-      console.log(`--- web anon:true plug, ${attempt} call (expect 401) ---\n${err?.message}`);
+      console.log(`--- web signed-out plug, ${attempt} call (expect 401) ---\n${err?.message}`);
     }
-    check(`signed-out anon:true create, ${attempt} call: refused with 401`, status === 401);
-    check(`signed-out anon:true create, ${attempt} call: nothing published`, !published);
+    check(`signed-out create, ${attempt} call: refused with 401`, status === 401);
+    check(`signed-out create, ${attempt} call: nothing published`, !published);
   }
 
   // Browsing still works signed out.

@@ -13,7 +13,7 @@
 //   4. fitting re-plugs still go through: a page onto a page, a page with
 //      assets led by index.html onto a page, a full app onto an app.
 //   5. an unknown kind (both reads fail) goes ahead as before.
-//   6. the owner-token wire (a guest drop, always a page) is guarded too.
+//   6. a signed-out re-plug is refused before any read or post.
 //   7. the refusal copy follows the voice rules.
 // Run: node test/replug-kind-guard.test.mjs
 
@@ -28,7 +28,7 @@ function check(label, cond) {
 function makeCtx({ token = "jwt-k", lastDrop = null } = {}) {
   return {
     edition: "web",
-    state: { pendingLoginCode: null, lastAnonClaim: null, lastDrop, anonCookie: null },
+    state: { pendingLoginCode: null, lastDrop },
     canOpenBrowser: false,
     getToken: async () => token,
     getActiveGrid: async () => "acme",
@@ -145,11 +145,11 @@ try {
   r = await attempt(makeCtx(), { artifact_files: RUNTIME_FILES, target_entity_id: "ent-unknown" });
   check("unknown kind → the re-plug goes ahead", !r.error && plugPosts().length === 1);
 
-  // ── 6. owner-token wire: always a page ───────────────────────────────────
+  // ── 6. signed out: refused before any read or post ─────────────────────────
   reset({ "/api/v2/plug": { status: 200, body: UPDATED_PAGE } });
-  r = await attempt(makeCtx({ token: null }), { artifact_files: RUNTIME_FILES, target_entity_id: PAGE_ID, owner_token: "own-1" });
-  check("guest drop + runtime files → refused, nothing posted, no read",
-    r.error?.message === STATIC_TARGET_REFUSAL && calls.length === 0);
+  r = await attempt(makeCtx({ token: null }), { artifact_files: RUNTIME_FILES, target_entity_id: PAGE_ID });
+  check("signed-out re-plug → refused, nothing posted, no read",
+    /needs a signed-in CloudGrid account/.test(r.error?.message ?? "") && calls.length === 0);
 
   // ── pure helper table ────────────────────────────────────────────────────
   const page = [{ path: "index.html" }];

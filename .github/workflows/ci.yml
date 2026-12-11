@@ -39,7 +39,7 @@ jobs:
       - run: npm ci
       - run: npm run smoke
       # Offline unified-plug wire-contract test (0.7.0): asserts target_entity_id /
-      # owner_token / cloudgrid.yaml-part semantics against a mocked API.
+      # cloudgrid.yaml-part semantics against a mocked API.
       - run: npm run test:plug-wire
       # Offline edit-path grid-derive test (#296): an edit with no `grid` and no
       # active grid derives the entity's home grid (pickup contract) and sends
@@ -49,11 +49,11 @@ jobs:
       - run: npm run test:plug-grid-derive
       # Offline self-healing test (0.7.2): known-code error guidance is mapped
       # (unknown codes pass through unchanged), the local-edition CLI self-heal
-      # rung fires only for a signed-in SCOPE_INVALID create (not web/anon/edit),
+      # rung fires only for a signed-in SCOPE_INVALID create (not web/edit),
       # and grid_fetch resolves kind:"rule".
       - run: npm run test:self-healing
       # Offline grid-picker parity test (0.7.3): grid_plug asks "which grid?"
-      # on authed multi-grid creates (like grid_plug), never on edits/anon,
+      # on authed multi-grid creates (like grid_plug), never on edits,
       # and proceeds on an explicit/single grid. Drives the real tool handlers.
       - run: npm run test:grid-picker
       # Offline zero-grid suggestion test (cloudgrid#7445): needs_grid_create
@@ -71,11 +71,9 @@ jobs:
       # Create-path hard gates: no-auth create -> needs_auth; authed multi-grid
       # create -> needs_grid; edit/explicit-grid bypass.
       - run: npm run test:create-gates
-      # #395: the anonymous CREATE path is closed — every published entity is
-      # owned by a signed-in user, and the publisher is logged (stable id, no
-      # email/token). Negative assertions prove no plug request is made on a
-      # refused path. Regression guards: an existing guest drop still re-plugs
-      # with its owner_token, and claim_token still claims (both editions).
+      # #395, #522: every plug and re-plug needs the signed-in account, and the
+      # publisher is logged (stable id, no email/token). Negative assertions
+      # prove no plug request is made on a refused path (both editions).
       - run: npm run test:login-required-create
       # #395: agent-facing copy (server instructions, grid_plug description and
       # schema, playbook, skills) must not offer a guest publish the server refuses.
@@ -406,10 +404,6 @@ jobs:
       # X-CloudGrid-Grid header, falls back to active grid, and a 400
       # mentioning the header is rewritten to name the `grid` parameter.
       - run: npm run test:pull-grid
-      # grid_pull claim-token scope (#418): the session's anon claim token
-      # rides only to the entity it was minted for; any other entity's pull
-      # sends no claim_token; an explicit claim_token passes through.
-      - run: npm run test:pull-claim-scope
       # grid_pull output-schema validation: all four response modes
       # (pull result, ORG_NOT_ACCESSIBLE, needs_grid_create, view-only)
       # must pass additionalProperties:false validation.
@@ -493,14 +487,13 @@ jobs:
       # on the pre-fix code, passes on the fix.
       - run: npm run test:electron-env
 
-  # API drift guard: the web/local editions call api.cloudgrid.io directly (drop
-  # → POST /api/v2/plug, claim → POST /api/v2/entities/:id/pickup). The CLI-verb
+  # API drift guard: the web/local editions call api.cloudgrid.io directly (plug
+  # → POST /api/v2/plug, pull → POST /api/v2/entities/:id/pickup). The CLI-verb
   # drift guard above does NOT cover these direct HTTP endpoints, so a
   # deleted/renamed API endpoint would otherwise reach prod silently (this is
-  # exactly how the platform once deleted the MCP's drop/claim endpoints out
-  # from under it). smoke:web spawns the web edition and performs a real
-  # anonymous drop against the live API, asserting a guest URL comes back — so
-  # this class of break fails CI, not prod.
+  # exactly how the platform once deleted endpoints the MCP used out from
+  # under it). smoke:web spawns the web edition against the live API, so this
+  # class of break fails CI, not prod.
   smoke-web:
     runs-on: ubuntu-latest
     steps:
