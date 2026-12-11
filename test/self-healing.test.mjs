@@ -49,7 +49,7 @@ globalThis.fetch = async (url, opts = {}) => {
 function makeCtx({ token = null, edition = "local" } = {}) {
   return {
     edition,
-    state: { pendingLoginCode: null, lastAnonClaim: null, lastDrop: null, anonCookie: null },
+    state: { pendingLoginCode: null, lastDrop: null },
     canOpenBrowser: false,
     getToken: async () => token,
     getActiveGrid: async () => null,
@@ -87,17 +87,17 @@ try {
 
   // 400 SCOPE_INVALID — local create → CLI-fallback wording.
   {
-    const g = errorGuidance({ status: 400, code: "SCOPE_INVALID", edition: "local", isEdit: false, isAnon: false, signedIn: true });
+    const g = errorGuidance({ status: 400, code: "SCOPE_INVALID", edition: "local", isEdit: false, signedIn: true });
     check("SCOPE_INVALID local create → names the known platform issue", /Known platform issue/.test(g));
     check("SCOPE_INVALID local create → announces the CLI fallback", /bundled CloudGrid CLI/.test(g));
   }
   // 400 SCOPE_INVALID — web create → do-not-retry / do-not-anon wording.
   {
-    const g = errorGuidance({ status: 400, code: "SCOPE_INVALID", edition: "web", isEdit: false, isAnon: false, signedIn: true });
+    const g = errorGuidance({ status: 400, code: "SCOPE_INVALID", edition: "web", isEdit: false, signedIn: true });
     check("SCOPE_INVALID web create → names the known platform issue", /Known platform issue/.test(g));
     check("SCOPE_INVALID web create → re-plug of existing still works", /Re-plug of an existing entity still works/.test(g));
     check("SCOPE_INVALID web create → do NOT retry with other parameters", /do NOT retry with other parameters/.test(g));
-    check("SCOPE_INVALID web create → do NOT fall back to anonymous", /do NOT fall back to anonymous/.test(g));
+    check("SCOPE_INVALID web create → names no sign-in-free path", !/anonym|guest/i.test(g));
     check("SCOPE_INVALID web create → does NOT mention a CLI fallback", !/CLI/.test(g));
   }
   // 400 SCOPE_INVALID on an EDIT is not the create bug → no guidance.
@@ -105,24 +105,19 @@ try {
     "SCOPE_INVALID on an edit → no guidance (not the create bug)",
     errorGuidance({ status: 400, code: "SCOPE_INVALID", edition: "local", isEdit: true }) === null,
   );
-  // 400 SCOPE_INVALID already anon → no guidance.
-  check(
-    "SCOPE_INVALID on the anon wire → no guidance",
-    errorGuidance({ status: 400, code: "SCOPE_INVALID", edition: "local", isEdit: false, isAnon: true }) === null,
-  );
-
-  // 429 anon cap.
+  // 429 rate limit.
   {
     const g = errorGuidance({ status: 429 });
-    check("429 → do not retry today", /Do not retry today/.test(g));
+    check("429 → do not retry right away", /Do not retry right away/.test(g));
     check("429 → not a sign-in problem", /not treat this as a sign-in problem/.test(g));
-    check("429 → use signed-in path if signed in", /use the signed-in path instead of anonymous/.test(g));
+    check("429 → names no sign-in-free path", !/anonym|guest/i.test(g));
   }
 
   // 409 edit-rejected and 401 edit → have concise guidance.
   check("409 → guidance present", /cannot be updated right now/.test(errorGuidance({ status: 409, isEdit: true }) || ""));
   check("401 edit → guidance mentions authorization", /did not authorize|Sign in/.test(errorGuidance({ status: 401, isEdit: true }) || ""));
-  check("401 create → sign-in-only guidance (no anonymous fallback)", /grid_login/.test(errorGuidance({ status: 401, isEdit: false }) || "") && !/anon: true/.test(errorGuidance({ status: 401, isEdit: false }) || ""));
+  check("401 create → sign-in-only guidance", /grid_login/.test(errorGuidance({ status: 401, isEdit: false }) || "") && !/anonym|anon:/i.test(errorGuidance({ status: 401, isEdit: false }) || ""));
+  check("401 edit → names no token", !/owner_token|claim/.test(errorGuidance({ status: 401, isEdit: true }) || ""));
 
   // UNKNOWN 4xx codes pass through unchanged (null) — they're client-side
   // conditions, not bugs, so no rewriting and no report offer.
@@ -224,23 +219,23 @@ try {
       err = e;
     }
     check("runPlug WEB SCOPE_INVALID → CLI NOT invoked", run.invocations.length === 0);
-    check("runPlug WEB SCOPE_INVALID → throws with web guidance", err !== null && /do NOT fall back to anonymous/.test(err.message));
+    check("runPlug WEB SCOPE_INVALID → throws with web guidance", err !== null && /do NOT retry with other parameters/.test(err.message));
   }
 
-  // anonymous create → CLI fallback must NOT fire.
+  // signed-out create → refused before any request; CLI fallback must NOT fire.
   {
     calls.length = 0;
     replies = [SCOPE_INVALID_400];
-    const ctx = makeCtx({ token: null, edition: "local" }); // no token → anon wire
+    const ctx = makeCtx({ token: null, edition: "local" });
     const run = makeCliRunner("should not run");
     let err = null;
     try {
-      await runPlug(ctx, { artifact_files: [{ path: "index.html", content: "x" }], anon: true }, { run, makeTmp });
+      await runPlug(ctx, { artifact_files: [{ path: "index.html", content: "x" }] }, { run, makeTmp });
     } catch (e) {
       err = e;
     }
-    check("runPlug ANON SCOPE_INVALID → CLI NOT invoked", run.invocations.length === 0);
-    check("runPlug ANON SCOPE_INVALID → still throws (no self-heal)", err !== null);
+    check("runPlug signed-out → CLI NOT invoked", run.invocations.length === 0);
+    check("runPlug signed-out → throws the sign-in message, no request", err !== null && /needs a signed-in CloudGrid account/.test(err.message) && calls.length === 0);
   }
 
   // edit (target_entity_id) that 400s → CLI fallback must NOT fire (never edits).

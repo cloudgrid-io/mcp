@@ -72,7 +72,6 @@ account, so sign in first with `/cloudgrid:login`.
 | Skill | Invoke | What it does |
 |---|---|---|
 | `login` | `/cloudgrid:login` | Sign in to CloudGrid, with or without the CLI. |
-| `claim` | `/cloudgrid:claim` | Claim an anonymous drop made earlier into your account after signing in. |
 | `init` | `/cloudgrid:init` | Scaffold a new app or agent. |
 | `plug` | `/cloudgrid:plug` | Share a single HTML page or deploy a directory/URL (sign-in required). Get a public URL. |
 | `logs` | `/cloudgrid:logs` | Tail logs for an entity. |

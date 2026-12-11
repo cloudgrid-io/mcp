@@ -9,7 +9,6 @@ import { tmpdir } from "node:os";
 import {
   API_BASE,
   MCP_VERSION,
-  ANON_HTML_MAX_BYTES,
   AUTHED_HTML_MAX_BYTES,
   consoleGridUrl,
   VISIBILITY_LABELS,
@@ -450,8 +449,7 @@ function looksLikePath(s) {
 // verb used (decodeIfBase64Html, the @-path/file-path rejection, the base64
 // guard, and the small-fragment wrap). Returns { path, buffer, type }. Throws on
 // a file-path-looking or non-HTML input so a path/base64 blob is never published
-// as page content. The auth-aware inline size cap is enforced later in runPlug
-// (it depends on the anon-vs-authed wire).
+// as page content. The inline size cap is enforced later in runPlug.
 function htmlToArtifact(html, filename) {
   if (typeof html !== "string" || html.length === 0) {
     throw new Error("`html` must be the complete HTML document as a string.");
@@ -494,13 +492,13 @@ function htmlToArtifact(html, filename) {
   return { path: filename || "index.html", buffer: Buffer.from(content, "utf8"), type: "text/html" };
 }
 
-// Anonymous drops are owned by the platform Guest Org, whose slug is the apex
-// the public URL hangs off (https://<slug>--guest.cloudgrid.io/).
+// Older drops that belong to no grid live under the platform's `guest` grid
+// (https://<slug>--guest.cloudgrid.io/).
 const GUEST_ORG_SLUG = "guest";
 
 // FALLBACK-ONLY URL composition. Since the unified plug contract (spec v2 /
 // the unified plug spec), `/api/v2/plug` returns a server-composed canonical `url` on every
-// path (create + edit, anon + authed) — flat-arch-aware per grid, matching the
+// path (create + edit) — flat-arch-aware per grid, matching the
 // host that actually serves. ALWAYS prefer `data.url` (see resolvePlugUrl);
 // this client-side derivation exists only for the rare response where `url`
 // came back empty (the server composes it best-effort). It mirrors the canonical
@@ -515,8 +513,8 @@ const GUEST_ORG_SLUG = "guest";
 // The old nested `<slug>.<grid>.cloudgrid.io` host is retired — it falls outside
 // the single `*.cloudgrid.io` platform wildcard, so it has no cert and no ingress
 // (matches `composeFlatEntityHost`).
-// Anonymous drops are grid-less in the response (`grid: null`); they live under
-// the Guest Org, so the grid slug is the constant `guest`.
+// A response with `grid: null` is one of those older grid-less drops, so the
+// grid slug is the constant `guest`.
 function composePlugUrl(data) {
   const slug = data?.slug;
   if (!slug) return null;
@@ -692,7 +690,7 @@ export function scrubReportContext(obj, depth = 0) {
 // (it drops unknown ones), and `context` is stored after the server's key-name
 // scrub, so `context.origin` is the durable carrier — belt-and-suspenders.
 //
-// Auth: signed-in → Bearer; anon+web → the trusted-server headers (works once the
+// Auth: signed-in → Bearer; signed-out web → the trusted-server headers (works once the
 // endpoint accepts the credential; until then a 401 degrades to "sign in to
 // report"). Honors CLOUDGRID_TELEMETRY=off (matches the CLI). Never throws.
 export async function runReport(
@@ -770,7 +768,7 @@ export async function runReport(
     node_version: process.version,
   };
 
-  // Auth: signed-in → Bearer; anon + web edition → trusted-server headers.
+  // Auth: signed-in → Bearer; signed-out web edition → trusted-server headers.
   const headers = { "content-type": "application/json" };
   let token = null;
   try {
@@ -782,8 +780,8 @@ export async function runReport(
   if (token) {
     headers["Authorization"] = `Bearer ${token}`;
   } else if (ctx.trustedServer?.secret && ctx.trustedServer?.endUserId) {
-    // Web edition anon path — works ONCE the endpoint accepts the trusted-server
-    // credential (Gilad-side change). Until then the server 401s and we degrade.
+    // Web edition signed-out path — works ONCE the endpoint accepts the trusted-server
+    // credential (an endpoint change). Until then the server 401s and we degrade.
     headers["X-CloudGrid-Trusted-Server-Auth"] = ctx.trustedServer.secret;
     headers["X-CloudGrid-Trusted-Server-End-User"] = ctx.trustedServer.endUserId;
     usedTrustedServer = true;
@@ -816,7 +814,7 @@ export async function runReport(
     });
   }
   if (res.status === 401) {
-    // Anon reporting isn't accepted yet (needs the Gilad-side endpoint change);
+    // Signed-out reporting is not accepted yet (needs an endpoint change);
     // degrade gracefully rather than erroring.
     return okResult({
       text: usedTrustedServer || !token
@@ -836,7 +834,7 @@ export async function runReport(
 // the same route as the CLI's feedback, so the team sees it where it reads
 // reports. Sends ONLY the note text plus { surface, client, grid }: no email
 // (the API knows the user from the bearer), no tool-call trail, no other
-// conversation text. Signed-out → needs_auth, nothing posted (never anonymous).
+// conversation text. Signed-out → needs_auth, nothing posted.
 // A non-2xx answer is reported as a failure, never as "Noted". Never throws.
 export async function runNote(ctx, { note: noteInput } = {}) {
   const note = typeof noteInput === "string" ? noteInput.trim() : "";
@@ -902,74 +900,31 @@ export async function runNote(ctx, { note: noteInput } = {}) {
   });
 }
 
-// The session's anonymous claim token (the anon owner token) is a capability
-// bound to the ONE entity it was minted for. Return it only when `entityId` is
-// that entity: the remembered `entity_id`, else the token's own `ent` claim
-// (decoded without verifying, only to compare ids; the server verifies on use).
-// Any other entity gets no token, so it never leaks to an unrelated route (#418).
-export function anonClaimTokenFor(claim, entityId) {
-  if (!claim?.token || !entityId) return null;
-  const boundId = claim.entity_id || decodeJwt(claim.token).ent || null;
-  return boundId === entityId ? claim.token : null;
-}
-
 // grid_pull — continue/edit an existing entity IN PLACE (POST /entities/:id/pickup).
 // Like `git clone` of the SAME entity: your next grid_plug (target_entity_id)
-// updates it. Needs push access — you must OWN it or be a COLLABORATOR. A
-// view-only caller is told they can't edit/plug it (fork a copy with grid_pickup,
-// or GET collaborator push access with grid_collab — grants permission
-// only, pull again once granted). A claim_token also
-// claims an anonymous drop into your account (ownership transfer).
-export async function runPull(ctx, { claim_token, claim_url, entity_id, grid } = {}) {
+// updates it. Needs the signed-in account with push access — you must OWN it or
+// be a COLLABORATOR. A view-only caller is told they can't edit/plug it (fork a
+// copy with grid_pickup, or GET collaborator push access with grid_collab —
+// grants permission only, pull again once granted).
+export async function runPull(ctx, { entity_id, grid } = {}) {
   const token = await ctx.getToken();
   if (!token) {
-    throw new Error(ctx.edition === "web" ? `You are not signed in. ${signInHow(ctx)} first, then claim.` : "You are not signed in. Run grid_login first, then claim.");
+    throw new Error(ctx.edition === "web" ? `You are not signed in. ${signInHow(ctx)} first, then pull.` : "You are not signed in. Run grid_login first, then pull.");
   }
 
-  // `/api/v2/anon-claim` (claim-token-in-body, returns a list) was retired; the
-  // claim now runs through `POST /api/v2/entities/:id/pickup`, which takes the
-  // entity id in the PATH and the `claim_token` in the body, and re-homes the
-  // Guest-Org inspiration into the caller's grid (ownership transfer). The
-  // claim token IS the anonymous owner token (Anon owner-token contract: one bearer
-  // capability for both edit and claim); an anon edit re-mints it, and the
-  // session state always holds the freshest one. The anon-session cookie is the
-  // token-less alternative auth.
-  let claimToken = claim_token;
-  if (!claimToken && claim_url) {
-    try {
-      claimToken = new URL(claim_url).searchParams.get("token");
-    } catch {
-      claimToken = null;
-    }
-  }
-
-  // Pickup needs the target entity id in the URL path. Prefer an explicit one,
-  // else the entity remembered from this session's anonymous drop.
-  const targetId =
-    entity_id ||
-    ctx.state.lastAnonClaim?.entity_id ||
-    // The last drop counts only when it is anon-owned (it holds an owner token).
-    (ctx.state.lastDrop?.owner_token ? ctx.state.lastDrop.entity_id : null);
-  // The session's anon claim token rides along only for the entity it was
-  // minted for (#418). Pulling any other entity sends no claim_token.
-  if (!claimToken) claimToken = anonClaimTokenFor(ctx.state.lastAnonClaim, targetId);
-  if (!claimToken && targetId && ctx.state.lastDrop?.entity_id === targetId) {
-    claimToken = ctx.state.lastDrop.owner_token ?? null;
-  }
+  // Pickup needs the target entity id in the URL path: the explicit one, else
+  // the entity plugged earlier in this session.
+  const targetId = entity_id || ctx.state.lastDrop?.entity_id || null;
   if (!targetId) {
-    throw new Error(
-      "No drop to claim. Pass entity_id (or drop something anonymously first in this session), " +
-        "so the pickup knows which entity to claim.",
-    );
+    throw new Error("No entity to pull. Pass entity_id (the entity_id a plug returned, or one from grid_get_app_source).");
   }
 
   const headers = {
     Authorization: `Bearer ${token}`,
     "Content-Type": "application/json",
   };
-  // The claim re-homes the inspiration into the caller's grid; the platform
-  // resolves the destination from the active-org context, so send the org
-  // header (the same header every other authed write uses). The `grid`
+  // The platform resolves the caller's grid from the active-org context, so
+  // send the org header (the same header every other authed write uses). The `grid`
   // parameter (added for #247: the hosted transport cannot set HTTP headers,
   // so multi-grid users must pass the grid explicitly) takes precedence, then
   // the session's active grid.
@@ -979,16 +934,12 @@ export async function runPull(ctx, { claim_token, claim_url, entity_id, grid } =
     headers["X-CloudGrid-Grid"] = orgSlug;
     headers["X-CloudGrid-Org"] = orgSlug;
   }
-  // Replay the anon-session cookie so a cookie-class caller can claim what it
-  // dropped, even without a claim token.
-  if (ctx.state.anonCookie) headers["Cookie"] = ctx.state.anonCookie;
-
   let res;
   try {
     res = await fetch(`${API_BASE}/api/v2/entities/${encodeURIComponent(targetId)}/pickup`, {
       method: "POST",
       headers,
-      body: JSON.stringify(claimToken ? { claim_token: claimToken } : {}),
+      body: JSON.stringify({}),
     });
   } catch (err) {
     throw new Error(`Could not reach CloudGrid at ${API_BASE}: ${err.message}`);
@@ -1002,9 +953,8 @@ export async function runPull(ctx, { claim_token, claim_url, entity_id, grid } =
     /* handled below */
   }
   if (!res.ok) {
-    // 409 ALREADY_CLAIMED is the idempotent "nothing left to do" outcome.
+    // 409 is the idempotent "already yours, nothing left to do" outcome.
     if (res.status === 409) {
-      ctx.state.lastAnonClaim = null;
       return {
         text: "Already yours — nothing to pull.",
         structured: { owner_is_you: true, can_edit: true },
@@ -1052,16 +1002,10 @@ export async function runPull(ctx, { claim_token, claim_url, entity_id, grid } =
     throw new Error(`Pull failed (HTTP ${res.status}): ${msg}`);
   }
 
-  ctx.state.lastAnonClaim = null;
-  // A claimed anon drop is authed-owned now — its anon owner token is dead weight.
-  if (ctx.state.lastDrop?.entity_id === targetId) {
-    ctx.state.lastDrop.owner_token = null;
-  }
   const url = data?.url || data?.redirect_url || ctx.state.lastDrop?.url || null;
   const slug = data?.slug || targetId;
   const where = data?.grid ? ` in ${data.grid}` : "";
-  // A claim_token transfers ownership to you; otherwise read the pickup contract.
-  const ownerIsYou = data?.owner?.is_you === true || Boolean(claimToken);
+  const ownerIsYou = data?.owner?.is_you === true;
   const canReplug = data?.capabilities?.replug === true;
   let head, canEdit;
   if (ownerIsYou) {
@@ -1686,16 +1630,12 @@ function collectPathArtifacts(srcPath) {
 //   edition   — "local" | "web"; steers the SCOPE_INVALID wording (the local
 //               edition self-heals via the bundled CLI; the web edition cannot).
 //   isEdit    — a re-plug (target_entity_id present) vs a create.
-//   isAnon    — the call already rode the anonymous wire.
 //   signedIn  — the caller has a usable auth token (steers the 429 wording).
-export function errorGuidance({ status, code, edition, isEdit, isAnon, signedIn } = {}) {
+export function errorGuidance({ status, code, edition, isEdit, signedIn } = {}) {
   // 400 SCOPE_INVALID — the known platform bug: the /plug create branch ignores
   // scope/visibility on a signed-in create and 400s (scope=personal,
   // visibility=grid). It does NOT affect re-plug of an existing entity.
   if (status === 400 && code === "SCOPE_INVALID") {
-    // Anonymous creates don't hit this branch; if one somehow reports it, there
-    // is no self-heal path — say nothing edition-specific.
-    if (isAnon) return null;
     if (isEdit) {
       // A re-plug that 400s here is not the create bug — no special guidance.
       return null;
@@ -1707,15 +1647,12 @@ export function errorGuidance({ status, code, edition, isEdit, isAnon, signedIn 
     return (
       "Known platform issue with signed-in creates via the plug API. " +
       "Re-plug of an existing entity still works; creating new entities is temporarily affected — " +
-      "do NOT retry with other parameters and do NOT fall back to anonymous."
+      "do NOT retry with other parameters."
     );
   }
-  // 429 — the daily anonymous cap. Never a sign-in problem; do not loop on login.
+  // 429 — rate limited. Never a sign-in problem; do not loop on login.
   if (status === 429) {
-    return (
-      "Do not retry today and do not treat this as a sign-in problem. " +
-      "If the user is signed in, use the signed-in path instead of anonymous."
-    );
+    return "Too many plugs in a short time. Do not retry right away and do not treat this as a sign-in problem; try again later.";
   }
   // 409 ORG_PROVISIONING — the target grid's infrastructure is still being set
   // up (async org provisioning), so an infra-dependent write (plug) is refused
@@ -1725,17 +1662,17 @@ export function errorGuidance({ status, code, edition, isEdit, isAnon, signedIn 
   // so the wording tells the agent to wait and re-call rather than surface a raw
   // code. (Issue #235.)
   if (status === 409 && isProvisioningCode(code)) {
-    return "The grid is still finishing setup — a brand-new grid provisions its infrastructure in the background (usually within ~30s). Wait ~15s and call grid_plug again with the SAME parameters; it deploys once the grid is ready. Do not switch to anonymous and do not send the user to the console.";
+    return "The grid is still finishing setup — a brand-new grid provisions its infrastructure in the background (usually within ~30s). Wait ~15s and call grid_plug again with the SAME parameters; it deploys once the grid is ready. Do not send the user to the console.";
   }
   // 409 EDIT_REJECTED — an in-place re-plug the server won't take.
   if (status === 409) {
-    return "The entity cannot be updated right now (a plug is in progress, or it is archived/expired/claimed). An explicit re-plug never silently creates; retry later, or omit target_entity_id to create a new entity.";
+    return "The entity cannot be updated right now (a plug is in progress, or it is archived or expired). An explicit re-plug never silently creates; retry later, or omit target_entity_id to create a new entity.";
   }
   // 401 on an edit — the credential didn't authorize this entity.
   if (status === 401) {
     return isEdit
-      ? `That did not authorize this entity (wrong entity, expired, or already claimed). Sign in if you own it${signInRef({ edition })}, pass its owner_token for an anonymously-created drop, or omit target_entity_id to create a new entity.`
-      : `Your sign-in is missing or expired. ${edition === "web" ? signInHow({ edition }) : "Run grid_login"}, then retry the same grid_plug. Do not offer anonymous publishing as a fix for a failed sign-in; anonymous is only for a user who explicitly asks to publish without attribution.`;
+      ? `That did not authorize this entity (wrong entity, expired sign-in, or no push access). Sign in with an account that can push to it${signInRef({ edition })}, or omit target_entity_id to create a new entity.`
+      : `Your sign-in is missing or expired. ${edition === "web" ? signInHow({ edition }) : "Run grid_login"}, then retry the same grid_plug.`;
   }
   if (status === 403) {
     // NO_ACTIVE_ORG / NO_ACTIVE_GRID is not a role problem — the account has no
@@ -1870,7 +1807,7 @@ export function parseCliPlugUrl(stdout) {
 // the temp dir. The `run` dep is a seam for tests (defaults to runCloudgrid).
 //
 // Caller MUST gate this: local edition, create only (never edits), signed-in
-// (never anonymous), and only for the SCOPE_INVALID failure.
+// and only for the SCOPE_INVALID failure.
 export async function plugViaCliFallback(ctx, artifacts, deps = {}) {
   const { run = runCloudgrid, makeTmp = () => mkdtemp(join(tmpdir(), "cloudgrid-plug-")) } = deps;
   const dir = await makeTmp();
@@ -1895,7 +1832,6 @@ export async function plugViaCliFallback(ctx, artifacts, deps = {}) {
     }
     // The CLI created the entity; keep session continuity loosely (no entity_id
     // is parsed from stdout, so a later re-plug rides the create path again).
-    ctx.state.lastAnonClaim = null;
     return {
       text:
         `Live: ${url}\n` +
@@ -1911,11 +1847,10 @@ export async function plugViaCliFallback(ctx, artifacts, deps = {}) {
  * The unified create/re-plug verb (spec v2 §3). Two intents on one tool, keyed
  * by `target_entity_id`:
  *   - absent → CREATE: mint a new entity from the artifact (server detection
- *     decides the kind unless hinted). Authed → the caller's grid; anon → a
- *     Guest-Grid drop with a claim_url + owner_token.
+ *     decides the kind unless hinted), in the caller's grid.
  *   - present → RE-PLUG: update the SAME entity in place (same id, slug, URL,
- *     history). Authed for entities in your grid; `owner_token` for a drop
- *     minted anonymously (anon owner-token contract).
+ *     history), for an entity the signed-in caller can push to.
+ * Both need the signed-in account; there is no token-based path.
  * Source is `path` (local edition — the folder/file is read and uploaded) XOR
  * `artifact_files` (hosted — inline file entries).
  */
@@ -2075,8 +2010,6 @@ export async function runPlug(ctx, input, deps = {}) {
     slug,
     url: targetUrl,
     hints,
-    anon,
-    owner_token,
   } = input || {};
 
   // ── Source: exactly one of html | artifact_files | path ─────────────────────
@@ -2135,9 +2068,6 @@ export async function runPlug(ctx, input, deps = {}) {
           "(grid_edit_existing_app) and re-plug the folder, or plug the zip as a new entity.",
       );
     }
-    if (anon) {
-      throw new Error("A zip plug creates a static app and needs sign-in — it cannot be anonymous.");
-    }
     const expanded = await expandZipToProject(srcPath, hasHtml ? html : null);
     if (expanded.singleHtml) {
       // One-page archive → instant inspiration via the proven html wire.
@@ -2151,7 +2081,7 @@ export async function runPlug(ctx, input, deps = {}) {
   }
   let artifacts;
   // Set on the single-file `html` path so the auth-aware inline size cap can be
-  // enforced once the anon-vs-authed wire is known (see below).
+  // enforced after the auth check (see below).
   let inlineHtmlBytes = null;
   if (hasHtml) {
     // The ergonomic single-file publish path (the old drop verb): one self-
@@ -2233,66 +2163,32 @@ export async function runPlug(ctx, input, deps = {}) {
       .map((x) => x.a);
   }
 
-  // ── Auth wire selection ─────────────────────────────────────────────────────
-  // Defence in depth: anon: true must only reach here after the explicit choice
-  // prompt was surfaced (register.js sets authChoiceOffered to true). The flag is
-  // undefined when runPlug is called directly (tests bypass the gate), so only
-  // assert when ctx.state has authChoiceOffered as an own property.
-  if (
-    anon === true &&
-    ctx.state &&
-    "authChoiceOffered" in ctx.state &&
-    ctx.state.authChoiceOffered !== true
-  ) {
-    throw new Error("anon: true reached runPlug without the auth choice being offered first. This is a bug.");
-  }
-  const authToken = anon === true ? null : await ctx.getToken();
-  let ownerToken = typeof owner_token === "string" && owner_token.length > 0 ? owner_token : null;
-  if (isEdit && !ownerToken) {
-    // Recover the owner token from session state when re-plugging the drop this
-    // session made anonymously.
-    if (ctx.state.lastDrop?.entity_id === targetEntityId && ctx.state.lastDrop.owner_token) {
-      ownerToken = ctx.state.lastDrop.owner_token;
-    } else {
-      ownerToken = anonClaimTokenFor(ctx.state.lastAnonClaim, targetEntityId);
-    }
-  }
-  // An anon-minted (Guest-Grid) drop is edited via the owner-token wire even
-  // when signed in — the entity is not in the caller's grid, so an authed edit
-  // of it would 404. Otherwise an edit needs the authed wire.
-  const useAnonWire = isEdit ? Boolean(ownerToken) : !authToken;
-  if (isEdit && !ownerToken && !authToken) {
+  // ── Auth ────────────────────────────────────────────────────────────────────
+  // Every create and every re-plug rides the signed-in account. There is no
+  // token-based path: signed out, nothing is published.
+  const authToken = await ctx.getToken();
+  if (!authToken) {
     throw new Error(
-      `Re-plugging needs authorization: sign in${signInRef(ctx)} for an entity in your grid, or pass the ` +
-        "owner_token that came back when the drop was created anonymously.",
+      `${isEdit ? "Re-plugging" : "Plugging"} needs a signed-in CloudGrid account; nothing was published. ` +
+        `${signInHow(ctx)}, then call grid_plug again.`,
     );
   }
 
-  // Auth-aware inline size cap for the single-file `html` path (the old drop
-  // cap). Anonymous inline pages stay capped at 2 MB; signed-in inline pages get
-  // the larger AUTHED cap. `path` (read from disk) and `artifact_files` are
-  // bounded by PLUG_MAX_TOTAL_BYTES instead, so they never set inlineHtmlBytes.
-  if (inlineHtmlBytes != null) {
-    if (useAnonWire) {
-      if (inlineHtmlBytes > ANON_HTML_MAX_BYTES) {
-        throw new Error(
-          `This HTML is ${(inlineHtmlBytes / 1e6).toFixed(2)} MB. Anonymous drops are capped at 2 MB. ` +
-            "Trim it, or sign in to publish larger.",
-        );
-      }
-    } else if (inlineHtmlBytes > AUTHED_HTML_MAX_BYTES) {
-      throw new Error(
-        `This HTML is ${(inlineHtmlBytes / 1e6).toFixed(2)} MB. Inline drops are capped at ` +
-          `${(AUTHED_HTML_MAX_BYTES / 1e6).toFixed(0)} MB. In the local edition pass \`path\` to the ` +
-          ".html file (read from disk — no inline size limit) instead of pasting it inline.",
-      );
-    }
+  // Inline size cap for the single-file `html` path. `path` (read from disk)
+  // and `artifact_files` are bounded by PLUG_MAX_TOTAL_BYTES instead, so they
+  // never set inlineHtmlBytes.
+  if (inlineHtmlBytes != null && inlineHtmlBytes > AUTHED_HTML_MAX_BYTES) {
+    throw new Error(
+      `This HTML is ${(inlineHtmlBytes / 1e6).toFixed(2)} MB. Inline drops are capped at ` +
+        `${(AUTHED_HTML_MAX_BYTES / 1e6).toFixed(0)} MB. In the local edition pass \`path\` to the ` +
+        ".html file (read from disk — no inline size limit) instead of pasting it inline.",
+    );
   }
 
   const headers = {};
   // The authed target grid — also reused for the post-create visibility upgrade.
   let orgSlug = null;
-  if (!useAnonWire && authToken) {
+  {
     headers["Authorization"] = `Bearer ${authToken}`;
     // On create, `grid` picks where the entity lands. On re-plug the entity's
     // home grid is authoritative (it never moves) — but the API still resolves
@@ -2355,11 +2251,6 @@ export async function runPlug(ctx, input, deps = {}) {
       headers["X-CloudGrid-Org"] = orgSlug;
     }
   }
-  if (useAnonWire && ctx.trustedServer?.secret && ctx.trustedServer?.endUserId) {
-    headers["X-CloudGrid-Trusted-Server-Auth"] = ctx.trustedServer.secret;
-    headers["X-CloudGrid-Trusted-Server-End-User"] = ctx.trustedServer.endUserId;
-  }
-  if (useAnonWire && ctx.state.anonCookie) headers["Cookie"] = ctx.state.anonCookie;
 
   // ── Resolve manifest from all sources ────────────────────────────────────────
   // The explicit `cloudgrid_yaml` param takes precedence; fall back to a
@@ -2374,13 +2265,10 @@ export async function runPlug(ctx, input, deps = {}) {
   // page, whatever it is: a runtime bundle re-plugged onto a static page went
   // live as package.json. A lone page re-plugged onto a runtime app would
   // replace its whole source. Read the target's kind BEFORE any write and
-  // refuse a mismatch with what to do instead. The owner-token wire only ever
-  // edits a guest drop, which is a page. Unknown kind: go ahead as before.
+  // refuse a mismatch with what to do instead. Unknown kind: go ahead as before.
   if (isEdit) {
     let targetKind = null;
-    if (useAnonWire) {
-      targetKind = "inspiration";
-    } else if (ctx.state.lastDrop?.entity_id === targetEntityId && ctx.state.lastDrop?.kind) {
+    if (ctx.state.lastDrop?.entity_id === targetEntityId && ctx.state.lastDrop?.kind) {
       targetKind = ctx.state.lastDrop.kind;
     } else {
       targetKind = await readTargetKind({ entityId: targetEntityId, headers, fetchImpl });
@@ -2420,17 +2308,13 @@ export async function runPlug(ctx, input, deps = {}) {
   }
   if (isEdit) {
     form.append("target_entity_id", targetEntityId);
-    if (useAnonWire) {
-      form.append("owner_token", ownerToken);
-    } else {
-      // The authed update path requires a `cloudgrid.yaml` part
-      // (materializePlugTarball); an inspiration edit ignores its content.
-      form.append(
-        "cloudgrid.yaml",
-        new Blob([resolvedManifestYaml || ""], { type: "text/plain" }),
-        "cloudgrid.yaml",
-      );
-    }
+    // The authed update path requires a `cloudgrid.yaml` part
+    // (materializePlugTarball); an inspiration edit ignores its content.
+    form.append(
+      "cloudgrid.yaml",
+      new Blob([resolvedManifestYaml || ""], { type: "text/plain" }),
+      "cloudgrid.yaml",
+    );
   }
   // Honor the manifest name (issue #48): send `name:` parsed from `cloudgrid_yaml`
   // as an explicit name/slug hint so the created entity uses it instead of an
@@ -2535,48 +2419,28 @@ export async function runPlug(ctx, input, deps = {}) {
     const flags = {
       edition: ctx.edition,
       isEdit,
-      isAnon: useAnonWire,
       signedIn: Boolean(authToken),
     };
     // Self-heal rung: a signed-in CREATE that hits the known 400 SCOPE_INVALID
     // platform bug is retried through the bundled CLI — LOCAL edition only,
-    // create only (never edits), never anonymous.
+    // create only (never edits).
     if (
       res.status === 400 &&
       code === "SCOPE_INVALID" &&
       ctx.edition === "local" &&
       !isEdit &&
-      !useAnonWire &&
       authToken
     ) {
       return plugViaCliFallback(ctx, artifacts, deps);
     }
-    if (res.status === 401 && authToken && !useAnonWire) {
+    if (res.status === 401 && authToken) {
       ctx.markTokenRevoked?.(authToken);
     }
     throw new Error(plugErrorMessage(res.status, code, msg, flags));
   }
 
-  // Anon-session cookie continuity.
-  const setCookies = res.headers.getSetCookie
-    ? res.headers.getSetCookie()
-    : [res.headers.get("set-cookie")].filter(Boolean);
-  const anonCookie = (setCookies || [])
-    .map((c) => (c || "").split(";")[0])
-    .find((c) => c.startsWith("cg_anon_session="));
-  if (anonCookie) ctx.state.anonCookie = anonCookie;
 
   const url = resolvePlugUrl(data);
-  let freshOwnerToken = typeof data.owner_token === "string" && data.owner_token.length > 0
-    ? data.owner_token
-    : null;
-  if (!freshOwnerToken && data.claim_url) {
-    try {
-      freshOwnerToken = new URL(data.claim_url).searchParams.get("token");
-    } catch {
-      freshOwnerToken = null;
-    }
-  }
 
   // Session continuity — remember the last plug for re-plug handles.
   if (data.entity_id || url) {
@@ -2590,26 +2454,14 @@ export async function runPlug(ctx, input, deps = {}) {
       // no arguments ("is it live yet?" needs no ids).
       poll_url: data.poll_url ?? null,
       grid: data.grid ?? null,
-      owner_token: useAnonWire ? (freshOwnerToken ?? ownerToken ?? null) : null,
     };
-  }
-  if (useAnonWire && (data.claim_url || freshOwnerToken)) {
-    ctx.state.lastAnonClaim = {
-      token: freshOwnerToken,
-      entity_id: data.entity_id ?? null,
-      url,
-    };
-  } else if (!useAnonWire) {
-    ctx.state.lastAnonClaim = null;
   }
 
-  // Publisher attribution (#395): every successful authed CREATE is logged with
-  // the publisher's stable account id so the guest-drop blind spot is closed —
-  // CREATE only (an edit re-plug keeps the owner's identity on the existing
-  // entity) and the authed wire only (the owner-token guest wire is out of
-  // scope). An inspiration is ephemeral (expires unless pinned); a runtime
+  // Publisher attribution (#395): every successful CREATE is logged with the
+  // publisher's stable account id. CREATE only (an edit re-plug keeps the
+  // owner's identity on the existing entity). An inspiration is ephemeral (expires unless pinned); a runtime
   // app/agent is not.
-  if (!isEdit && !useAnonWire) {
+  if (!isEdit) {
     const kind = data.detection?.kind ?? data.kind ?? null;
     const ephemeral = kind !== "app" && kind !== "agent";
     logCreatePublisher(decodeJwt(authToken), data.grid ?? orgSlug ?? grid ?? null, ephemeral);
@@ -2621,7 +2473,7 @@ export async function runPlug(ctx, input, deps = {}) {
   // budget. Fast builds come back "live" in this same tool call; a build that
   // outlives the budget returns "building" with explicit do-not-claim-live copy;
   // a failed build surfaces the platform's user-language error instead of a URL.
-  if ((data.status === "building" || data.poll_url) && !useAnonWire && (data.poll_url || data.entity_id)) {
+  if ((data.status === "building" || data.poll_url) && (data.poll_url || data.entity_id)) {
     const verdict = await pollDeployTrace(ctx, {
       pollUrl: data.poll_url,
       entityId: data.entity_id,
@@ -2665,11 +2517,6 @@ export async function runPlug(ctx, input, deps = {}) {
     ...(data.poll_url ? { poll_url: data.poll_url } : {}),
     status: data.status ?? (isEdit ? "updated" : "created"),
     source: hasPath ? "path" : hasHtml && !hasArtifacts ? "html" : "artifact_files",
-    ...(data.claim_url ? { claim_url: data.claim_url } : {}),
-    ...(data.claim_message ? { claim_message: data.claim_message } : {}),
-    // Spec v2 omits owner_token from the output block — a spec bug (the anon
-    // wire cannot re-plug without it). Included deliberately; flagged upstream.
-    ...(freshOwnerToken ? { owner_token: freshOwnerToken } : {}),
   };
 
   // Accurate status (issue #48): a runtime create/edit is an ASYNC build — the
@@ -2681,13 +2528,11 @@ export async function runPlug(ctx, input, deps = {}) {
   const isBuilding = data.status === "building" || Boolean(data.poll_url);
 
   // An authed CREATE of an INSPIRATION (the single-file `html` path, or a server-
-  // detected inspiration — NOT a runtime app/agent, NOT a build in flight, NOT an
-  // anon guest drop). This is the case that (on the hosted edition) must be made
+  // detected inspiration — NOT a runtime app/agent, NOT a build in flight). This is the case that (on the hosted edition) must be made
   // link-visible so the shared URL renders without a sign-in wall.
   const detectedKind = data.detection?.kind;
   const isInspirationCreate =
     !isEdit &&
-    !useAnonWire &&
     !isBuilding &&
     detectedKind !== "app" &&
     detectedKind !== "agent" &&
@@ -2782,10 +2627,6 @@ export async function runPlug(ctx, input, deps = {}) {
       `Re-plug handle: entity_id=${data.entity_id} — persist it (with the url) and pass it back as target_entity_id to update this entity later.`,
     );
   }
-  if (data.claim_message) lines.push(data.claim_message);
-  if (isEdit && useAnonWire) {
-    lines.push("The owner_token was re-minted for the reset expiry — replace the stored one.");
-  }
 
   // Point the user at their grid (the console) after a deploy that is LIVE — new
   // or re-plug (#321). The app URL says where the app lives; the console line says
@@ -2819,19 +2660,16 @@ export async function runPlug(ctx, input, deps = {}) {
   // The plug response's `visibility` when present; otherwise one read-back of
   // the entity. Unreadable stays unconfirmed, and the text says so, so the
   // agent never fills the gap with a guess.
-  // The read-back needs the caller's own session, so it runs on the authed wire
-  // only; an owner-token edit reports what its response carries.
+  // The read-back uses the caller's own session.
   if (data.entity_id) {
     const current =
       visibilityKeyFromRead(data) ??
-      (useAnonWire
-        ? null
-        : await readCurrentVisibility({
-            entityId: data.entity_id,
-            kind: data.detection?.kind ?? data.kind ?? null,
-            headers,
-            fetchImpl,
-          }));
+      (await readCurrentVisibility({
+        entityId: data.entity_id,
+        kind: data.detection?.kind ?? data.kind ?? null,
+        headers,
+        fetchImpl,
+      }));
     if (current) {
       structured.current_visibility = current;
       lines.push(`Who can open it: ${VISIBILITY_SENTENCES[current]} grid_visibility changes who can open it.`);
@@ -3451,8 +3289,8 @@ function isCloudgridHost(hostname) {
 // it is deliberately strict — it reuses `isCloudgridHost` (the single host check,
 // SSRF-shaped) rather than string-matching, and returns null for anything that is
 // not a trusted grid apex: a foreign or lookalike host, a malformed URL, the bare
-// apex `cloudgrid.io`, a deeper host (`a.b.cloudgrid.io`), or the anonymous
-// `guest` apex (never an authed write destination). A null result means "I could
+// apex `cloudgrid.io`, a deeper host (`a.b.cloudgrid.io`), or the platform's
+// `guest` apex (never a write destination). A null result means "I could
 // not name the grid" → the caller falls through to today's behaviour and NEVER
 // silently redirects the write to a grid the user did not mean.
 export function gridFromCloudgridUrl(input) {
@@ -3550,7 +3388,7 @@ function shapeSourceResult(sourceUrl, entityId, htmlStr, extra = {}) {
 // null if the API can't serve it (→ caller falls back to the direct fetch).
 async function readInspirationSourceViaApi(ctx, { entityId, slug, grid }) {
   let token = null;
-  try { token = await ctx.getToken(); } catch { /* anonymous is fine for public */ }
+  try { token = await ctx.getToken(); } catch { /* signed out is fine for public */ }
   const baseHeaders = token ? { Authorization: `Bearer ${token}` } : {};
   const attempts = [];
   if (entityId) attempts.push({ seg: entityId, grid: null });   // UUID → resolves by id, no org ctx
@@ -3589,14 +3427,14 @@ async function readInspirationSourceViaApi(ctx, { entityId, slug, grid }) {
 //   { entity_id, slug, grid, kind, single_html, capabilities, replug_handle,
 //     source_download_url, ... }
 // so the agent can re-plug the SAME entity in place. This is a metadata resolve
-// (no claim_token in the body → no ownership transfer). Best-effort: returns null
+// (an empty body → no ownership change). Best-effort: returns null
 // on any failure so the caller falls back to today's behavior — and NEVER fetches
 // the public *.cloudgrid.io URL (the hosted pod cannot egress to it).
 async function resolveEntityViaPickup(ctx, { target, url, grid }) {
   const pathSeg = target || url;
   if (!pathSeg) return null;
   let token = null;
-  try { token = await ctx.getToken(); } catch { /* anonymous is fine */ }
+  try { token = await ctx.getToken(); } catch { /* signed out is fine */ }
   const headers = { "Content-Type": "application/json" };
   if (token) headers["Authorization"] = `Bearer ${token}`;
   // Grid-native header + X-CloudGrid-Org alias (same slug) during the soak.
@@ -3604,7 +3442,6 @@ async function resolveEntityViaPickup(ctx, { target, url, grid }) {
     headers["X-CloudGrid-Grid"] = grid;
     headers["X-CloudGrid-Org"] = grid;
   }
-  if (ctx.state.anonCookie) headers["Cookie"] = ctx.state.anonCookie;
   try {
     const res = await fetch(
       `${API_BASE}/api/v2/entities/${encodeURIComponent(pathSeg)}/pickup`,
@@ -3612,7 +3449,7 @@ async function resolveEntityViaPickup(ctx, { target, url, grid }) {
         method: "POST",
         headers,
         // Send the URL as a resolution key too (the contract accepts id, slug, or
-        // a {url} body). NO claim_token → resolve only, never a claim.
+        // a {url} body). Resolve only.
         body: JSON.stringify(url ? { url } : {}),
         signal: AbortSignal.timeout(15_000),
       },
@@ -3774,7 +3611,7 @@ export async function runSource(ctx, { entity_id, url, grid, slug } = {}) {
   if (!res.ok) {
     // Graceful fail — never throw a raw fetch error at the model.
     throw new Error(
-      `Couldn't read the live drop (HTTP ${res.status}). It may be expired, private, or claimed.`,
+      `Couldn't read the live drop (HTTP ${res.status}). It may be expired or private.`,
     );
   }
 

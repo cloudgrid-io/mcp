@@ -714,14 +714,6 @@
       "$schema": "http://json-schema.org/draft-07/schema#",
       "additionalProperties": false,
       "properties": {
-        "claim_message": {
-          "description": "Drops plugged outside a grid: the claim note for the owner.",
-          "type": "string"
-        },
-        "claim_url": {
-          "description": "Drops plugged outside a grid: the link the owner opens to claim it into a grid of their choosing.",
-          "type": "string"
-        },
         "console_url": {
           "description": "Emitted on every non-building plug (both editions): a link to the grid in the console.",
           "type": "string"
@@ -739,7 +731,7 @@
           "type": "boolean"
         },
         "grid": {
-          "description": "Home grid slug; null for a drop plugged outside any grid.",
+          "description": "Home grid slug.",
           "type": [
             "string",
             "null"
@@ -899,10 +891,6 @@
             "type": "object"
           },
           "type": "array"
-        },
-        "owner_token": {
-          "description": "Drops plugged outside a grid: the bearer owner token (re-plug + claim). Re-minted on every such edit; the newest is the valid one.",
-          "type": "string"
         },
         "poll_url": {
           "description": "Deploy status path while building (runtimes only).",
@@ -1246,10 +1234,6 @@
       "$schema": "http://json-schema.org/draft-07/schema#",
       "additionalProperties": false,
       "properties": {
-        "anon": {
-          "description": "Deprecated and ignored: it does not publish. A new plug needs sign-in: without it the result is needs_auth and nothing is published, even with anon: true. Editing a drop that was plugged outside a grid takes target_entity_id + owner_token.",
-          "type": "boolean"
-        },
         "artifact_files": {
           "description": "The source inline, one entry per file, for hosted/no-filesystem transports (a multi-file app). A single HTML page fits `html`. On the local edition `path` reads the folder from disk. Sent INLINE (copied through this call), so large files (lockfiles, binaries) can truncate and fail the build; for a real framework, a lockfile, or binary assets, the disk-based CLI (`npx -y @cloudgrid-io/cli plug` where it is already signed in) is more reliable. Mutually exclusive with `html` and `path`.",
           "items": {
@@ -1293,7 +1277,7 @@
           "type": "string"
         },
         "grid": {
-          "description": "On create: the grid slug to plug into, chosen by the user. Omitted for a user with more than one grid, the result is needs_grid with the grid list to choose from; a single-grid user is not asked. The grid sets the new entity's URL, which members can see it, and its datastore tier and namespace. On re-plug the entity stays in its grid grids, but pass its home grid here when it differs from your active grid (the API checks your membership in the entity's grid). A drop plugged outside a grid stays outside until its owner claims it into one.",
+          "description": "On create: the grid slug to plug into, chosen by the user. Omitted for a user with more than one grid, the result is needs_grid with the grid list to choose from; a single-grid user is not asked. The grid sets the new entity's URL, which members can see it, and its datastore tier and namespace. On re-plug the entity stays in its grid grids, but pass its home grid here when it differs from your active grid (the API checks your membership in the entity's grid).",
           "type": "string"
         },
         "hints": {
@@ -1320,10 +1304,6 @@
           "description": "A single self-contained HTML document to publish as an inspiration: the fast single-file path, live at a public URL in seconds. Pass the COMPLETE raw HTML inline (CSS+JS inline, images/fonts as data: URIs); a small fragment is wrapped into a full document. Raw text, not base64, and not an `@`-prefixed path or a file path. Mutually exclusive with `path` and `artifact_files`. Materialized as one index.html in the signed-in user's grid.",
           "type": "string"
         },
-        "owner_token": {
-          "description": "The owner token of a drop plugged outside a grid; it authorizes its re-plug (with target_entity_id). Re-minted on every such edit; the newest one from the result is the valid one.",
-          "type": "string"
-        },
         "path": {
           "description": "Local edition: path to the entity folder, a single file, or a .zip ARCHIVE to upload. A folder is read recursively, honoring .gitignore/.cloudgridignore (.git and node_modules are skipped). A .zip is extracted and plugged: with its own cloudgrid.yaml it plugs as that project; otherwise it becomes a static app (all files served). Serves \"deploy this zip\" / \"gallery from these zipped images\" requests. Mutually exclusive with `html` and `artifact_files`, EXCEPT `html` + a .zip of assets: the html becomes index.html over the archive's files (generate the page, let the zip supply the images).",
           "type": "string"
@@ -1333,7 +1313,7 @@
           "type": "string"
         },
         "target_entity_id": {
-          "description": "Present → RE-PLUG: update this exact entity in place (same entity_id, slug, URL, plug history). Absent → CREATE a new entity. This is the durable handle a previous plug returned. Re-plugging a drop that was plugged outside a grid also needs its owner_token.",
+          "description": "Present → RE-PLUG: update this exact entity in place (same entity_id, slug, URL, plug history). Absent → CREATE a new entity. This is the durable handle a previous plug returned.",
           "type": "string"
         },
         "url": {
@@ -1347,14 +1327,6 @@
       "$schema": "http://json-schema.org/draft-07/schema#",
       "additionalProperties": false,
       "properties": {
-        "claim_message": {
-          "description": "Drops plugged outside a grid: the claim note for the owner.",
-          "type": "string"
-        },
-        "claim_url": {
-          "description": "Drops plugged outside a grid: the link the owner opens to claim it into a grid of their choosing.",
-          "type": "string"
-        },
         "console_url": {
           "description": "Emitted on every non-building plug (both editions): a link to the grid in the console.",
           "type": "string"
@@ -1372,7 +1344,7 @@
           "type": "boolean"
         },
         "grid": {
-          "description": "Home grid slug; null for a drop plugged outside any grid.",
+          "description": "Home grid slug.",
           "type": [
             "string",
             "null"
@@ -1443,7 +1415,7 @@
           "type": "boolean"
         },
         "needs_auth": {
-          "description": "Auth gate: a NEW deploy was attempted while not signed in, and nothing was published. The user signs in through the local browser sign-in. There is no guest or anonymous publish option.",
+          "description": "Auth gate: a plug was attempted while not signed in, and nothing was published. The user signs in through the local browser sign-in.",
           "type": "boolean"
         },
         "needs_confirmation": {
@@ -1533,10 +1505,6 @@
           },
           "type": "array"
         },
-        "owner_token": {
-          "description": "Drops plugged outside a grid: the bearer owner token (re-plug + claim). Re-minted on every such edit; the newest is the valid one.",
-          "type": "string"
-        },
         "poll_url": {
           "description": "Deploy status path while building (runtimes only).",
           "type": "string"
@@ -1592,16 +1560,8 @@
       "$schema": "http://json-schema.org/draft-07/schema#",
       "additionalProperties": false,
       "properties": {
-        "claim_token": {
-          "description": "Claiming a drop plugged outside a grid: its owner token, which claims that drop into your grid. Only the drop's owner can claim it.",
-          "type": "string"
-        },
-        "claim_url": {
-          "description": "Alternative to claim_token: the claim_url from the plug result; the token is read from it.",
-          "type": "string"
-        },
         "entity_id": {
-          "description": "The entity id to pull. Defaults to the drop made outside a grid in this session, if any.",
+          "description": "The entity id to pull. Defaults to the entity plugged earlier in this session, if any.",
           "type": "string"
         },
         "grid": {

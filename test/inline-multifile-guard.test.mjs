@@ -43,7 +43,7 @@ function check(label, cond) {
 function makeCtx({ token = null, edition = "web", grid = null } = {}) {
   return {
     edition,
-    state: { pendingLoginCode: null, lastAnonClaim: null, lastDrop: null, anonCookie: null },
+    state: { pendingLoginCode: null, lastDrop: null },
     canOpenBrowser: false,
     getToken: async () => token,
     getActiveGrid: async () => grid,

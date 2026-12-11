@@ -44,7 +44,6 @@ const copies = [
   [`${SKILLS}/cloudgrid-yaml.md`, "cloudgrid-yaml.md"],
   // Individual skill docs
   [`${SKILLS}/skills/login/SKILL.md`, "skill-login.md"],
-  [`${SKILLS}/skills/claim/SKILL.md`, "skill-claim.md"],
   [`${SKILLS}/skills/init/SKILL.md`, "skill-init.md"],
   [`${SKILLS}/skills/plug/SKILL.md`, "skill-plug.md"],
   [`${SKILLS}/skills/logs/SKILL.md`, "skill-logs.md"],

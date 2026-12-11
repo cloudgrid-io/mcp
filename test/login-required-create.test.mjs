@@ -1,4 +1,4 @@
-// #395 — close the anonymous CREATE path: every published entity must be owned
+// #395, #522 — every plug needs sign-in: every published entity must be owned
 // by a signed-in user, and the publisher is logged.
 //
 // The load-bearing assertions here are NEGATIVE: on each refused path we assert
@@ -6,12 +6,8 @@
 // inspects the returned text would pass a tool that published first and refused
 // afterwards — the exact trap mcp#336 called out.
 //
-// Scope guard (the thing most likely to be got wrong): the gate is on CREATE
-// ONLY. Existing anonymous drops live in the `guest` org and are edited via an
-// `owner_token`, not a login (deploy.js:1892-1894). So two regression guards run
-// FIRST and must stay green before AND after the change:
-//   - an existing guest drop still re-plugs with its owner_token (no login);
-//   - grid_pull still claims an anon drop with its claim_token.
+// Since #522 the gate covers re-plugs too: there is no token-based path, so a
+// stray owner_token or claim_token from an old client never reaches the wire.
 //
 // Run: node test/login-required-create.test.mjs
 import { registerTools } from "../src/tools.js";
@@ -34,7 +30,7 @@ function capture(ctx, names = ["grid_plug", "grid_pull", "grid_login"]) {
 function makeCtx({ token = null, grids = [], edition = "local" } = {}) {
   return {
     edition,
-    state: { pendingLoginCode: null, lastAnonClaim: null, lastDrop: null, anonCookie: null },
+    state: { pendingLoginCode: null, lastDrop: null },
     canOpenBrowser: false,
     getToken: async () => token,
     getActiveGrid: async () => (grids[0]?.slug ?? null),
@@ -94,34 +90,43 @@ globalThis.fetch = async (url, opts = {}) => {
 const ONE_GRID = [{ slug: "grid-a", name: "A", role: "owner", render_ready: true }];
 
 try {
-  // ══ REGRESSION GUARDS FIRST — must be green before AND after the change ══
+  // ══ No token path (#522): every re-plug rides the signed-in account ══
 
-  // An EXISTING guest drop is edited via its owner_token even when signed in —
-  // the entity is not in the caller's grid, so an authed edit would 404. The
-  // create gate must NOT touch this path.
+  // Signed in, a stray owner_token from an old client never reaches the wire:
+  // the re-plug goes out on the authed wire.
   {
     resetCalls();
     globalThis.__GRIDS__ = ONE_GRID;
     const h = capture(makeCtx({ token: JWT, grids: ONE_GRID }));
-    await h.grid_plug({ ...HTML, target_entity_id: "guest-e1", owner_token: "otok-123" });
+    await h.grid_plug({ ...HTML, target_entity_id: "e1", owner_token: "otok-123" });
     const plug = calls.find((c) => c.kind === "plug");
-    check("REGRESSION owner-token edit: a plug request WAS made", globalThis.__PLUG_CALLS__ === 1);
-    check("REGRESSION owner-token edit: owner_token rode the wire", plug?.owner_token === "otok-123");
-    check("REGRESSION owner-token edit: target_entity_id rode the wire", plug?.target_entity_id === "guest-e1");
-    check("REGRESSION owner-token edit: NO Authorization header (anon wire, signed in)", !("Authorization" in (plug?.headers || {})));
+    check("signed-in re-plug: a plug request WAS made", globalThis.__PLUG_CALLS__ === 1);
+    check("signed-in re-plug: no owner_token on the wire", !plug?.owner_token);
+    check("signed-in re-plug: target_entity_id rode the wire", plug?.target_entity_id === "e1");
+    check("signed-in re-plug: Authorization header present", /^Bearer /.test(plug?.headers?.Authorization || ""));
   }
 
-  // grid_pull still claims a pre-cutover anon drop with its claim_token.
+  // Signed out, a re-plug is refused like a create, with or without a token.
+  for (const extra of [{}, { owner_token: "otok-123" }]) {
+    resetCalls();
+    globalThis.__GRIDS__ = [];
+    const h = capture(makeCtx({ token: null }));
+    const res = await h.grid_plug({ ...HTML, target_entity_id: "e1", ...extra });
+    const tag = extra.owner_token ? " (stray owner_token)" : "";
+    check(`signed-out re-plug${tag} did NOT publish`, globalThis.__PLUG_CALLS__ === 0);
+    check(`signed-out re-plug${tag} returns needs_auth`, parse(res).needs_auth === true);
+  }
+
+  // grid_pull sends no claim token, even if an old client passes one.
   {
     resetCalls();
     globalThis.__GRIDS__ = ONE_GRID;
     const h = capture(makeCtx({ token: JWT, grids: ONE_GRID }));
-    const res = await h.grid_pull({ claim_token: "ctok-9", entity_id: "guest-e1" });
+    await h.grid_pull({ claim_token: "ctok-9", entity_id: "e1" });
     const pickup = calls.find((c) => c.kind === "pickup");
-    check("REGRESSION claim: a pickup request WAS made", Boolean(pickup));
-    check("REGRESSION claim: claim_token rode the body", pickup?.body?.claim_token === "ctok-9");
-    check("REGRESSION claim: entity id is in the pickup path", (pickup?.url || "").includes("guest-e1"));
-    check("REGRESSION claim: reports the drop is now owned", parse(res).owner_is_you === true);
+    check("pull: a pickup request WAS made", Boolean(pickup));
+    check("pull: no claim_token in the body", !("claim_token" in (pickup?.body || {})));
+    check("pull: entity id is in the pickup path", (pickup?.url || "").includes("e1"));
   }
 
   // ══ THE NEW GATE — CREATE requires sign-in ══

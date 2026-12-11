@@ -48,7 +48,7 @@ function makeCtx({ token = "tok", edition = "local", activeGrid = null } = {}) {
     plugProvisionBudgetMs: 60,
     plugProvisionIntervalMs: 5,
     plugProvisionMaxMs: 12,
-    state: { authChoiceOffered: true, lastAnonClaim: null, lastDrop: null, anonCookie: null },
+    state: { lastDrop: null },
     getToken: async () => token,
     getActiveGrid: async () => activeGrid,
     trustedServer: null,

@@ -165,8 +165,8 @@ check("local deploy has `path` param", "path" in plugProps);
 check("deploy has `artifact_files` param", "artifact_files" in plugProps);
 check("deploy has `target_entity_id` param", "target_entity_id" in plugProps);
 check("grid_plug is the primary tool (canonical verb)", nameSet.has("grid_plug"));
-check("plug has `owner_token` param", "owner_token" in plugProps);
-check("plug has `anon` param", "anon" in plugProps);
+check("plug has no `owner_token` param", !("owner_token" in plugProps));
+check("plug has no `anon` param", !("anon" in plugProps));
 check("plug dropped the CLI-wrap `target` param", !("target" in plugProps));
 check("plug description routes the share/publish intent", /share|publish|send/i.test(plugTool?.description ?? ""));
 

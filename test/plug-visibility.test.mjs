@@ -27,7 +27,7 @@ function check(label, cond) {
 function makeCtx({ token = "jwt-v", edition = "web" } = {}) {
   return {
     edition,
-    state: { pendingLoginCode: null, lastAnonClaim: null, lastDrop: null, anonCookie: null },
+    state: { pendingLoginCode: null, lastDrop: null },
     canOpenBrowser: false,
     getToken: async () => token,
     getActiveGrid: async () => "acme",

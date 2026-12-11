@@ -1,6 +1,6 @@
 # Using CloudGrid skills and MCP
 
-Two surfaces expose the **same** CloudGrid actions — drop, login, claim, init,
+Two surfaces expose the **same** CloudGrid actions — drop, login, init,
 plug, logs, share, feedback, brain:
 
 - **Skills** — `SKILL.md` files an agent loads (this repo). They trigger from
@@ -129,7 +129,6 @@ You can install both; they do not conflict.
 |---|---|
 | drop | Share an artifact, get a public URL. Owned by your account; re-drop with the entity id to update the same URL. |
 | login | Sign in to CloudGrid, with or without the CLI. |
-| claim | Claim a drop you plugged outside a grid into a grid of your choosing; the URL stays the same. |
 | init | Scaffold a new app or agent. |
 | plug | Deploy a directory or URL. |
 | logs | Tail an entity's logs. |

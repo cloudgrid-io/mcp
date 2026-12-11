@@ -3,7 +3,9 @@
 // Drives the REAL registered handlers (registerTools + a fake server, and the
 // real McpServer for tools/list) with a mocked CloudGrid API, on both editions:
 //   1. tools/list: on the hosted AND the local edition, no tool advertises a
-//      conversation field. grid_note takes only `note`; grid_plug has no
+//      conversation field or a token path (anon, owner_token, claim_token,
+//      claim_url, as input or output), and no description or server
+//      instruction says anon, guest publish or owner_token. grid_note takes only `note`; grid_plug has no
 //      user_request / session_note; grid_report has no original_request; and
 //      no tool has include_conversation. The local check spawns the real stdio
 //      entrypoint. Strict schemas refuse the removed fields if a client sends them.
@@ -22,6 +24,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { registerTools } from "../src/tools.js";
+import { INSTRUCTIONS_WEB, INSTRUCTIONS_LOCAL } from "../src/playbook.js";
 
 let failures = 0;
 function test(label, fn) {
@@ -51,7 +54,7 @@ const JWT = `${b64({ alg: "none" })}.${b64({ sub: "u_42", email: "alice@example.
 function makeCtx({ edition } = {}) {
   return {
     edition,
-    state: { pendingLoginCode: null, lastAnonClaim: null, lastDrop: null, anonCookie: null, client: { name: "test-client", version: "1" } },
+    state: { pendingLoginCode: null, lastDrop: null, client: { name: "test-client", version: "1" } },
     canOpenBrowser: false,
     getToken: async () => JWT,
     getActiveGrid: async () => "g1",
@@ -117,7 +120,22 @@ function propertyNames(node, out = new Set()) {
   return out;
 }
 
-const REMOVED = ["user_request", "session_note", "original_request", "include_conversation"];
+const REMOVED = [
+  "user_request", "session_note", "original_request", "include_conversation",
+  // No token path for drops plugged outside a grid (#522).
+  "anon", "owner_token", "claim_token", "claim_url",
+];
+
+// Every description string a tool advertises: its own, and every property's at
+// any depth in its input and output schemas.
+function descriptionsOf(node, out = []) {
+  if (Array.isArray(node)) { for (const v of node) descriptionsOf(v, out); return out; }
+  if (!node || typeof node !== "object") return out;
+  if (typeof node.description === "string") out.push(node.description);
+  for (const v of Object.values(node)) descriptionsOf(v, out);
+  return out;
+}
+const BANNED_TEXT = [/\banon/i, /guest publish/i, /owner_token/];
 
 function assertNoConversationFields(tools, edition) {
   const names = tools.map((t) => t.name);
@@ -126,8 +144,15 @@ function assertNoConversationFields(tools, edition) {
   assert.ok(names.includes("grid_report"), `${edition}: grid_report is listed`);
   for (const t of tools) {
     const props = propertyNames(t.inputSchema);
+    const outProps = propertyNames(t.outputSchema);
     for (const bad of REMOVED) {
-      assert.ok(!props.has(bad), `${edition}: ${t.name} must not declare ${bad}`);
+      assert.ok(!props.has(bad), `${edition}: ${t.name} must not declare input ${bad}`);
+      assert.ok(!outProps.has(bad), `${edition}: ${t.name} must not declare output ${bad}`);
+    }
+    for (const text of [t.description, t.title, ...descriptionsOf(t.inputSchema), ...descriptionsOf(t.outputSchema)]) {
+      for (const re of BANNED_TEXT) {
+        assert.ok(!re.test(text || ""), `${edition}: ${t.name} text matches ${re}: ${String(text).slice(0, 120)}`);
+      }
     }
   }
   const note = tools.find((t) => t.name === "grid_note");
@@ -138,7 +163,7 @@ function assertNoConversationFields(tools, edition) {
 }
 
 async function listToolsInMemory(edition) {
-  const server = new McpServer({ name: "t", version: "0.0.0" });
+  const server = new McpServer({ name: "t", version: "0.0.0" }, { instructions: edition === "web" ? INSTRUCTIONS_WEB : INSTRUCTIONS_LOCAL });
   registerTools(server, makeCtx({ edition }));
   const [clientT, serverT] = InMemoryTransport.createLinkedPair();
   await server.connect(serverT);
@@ -174,16 +199,37 @@ try {
     assertNoConversationFields(tools, "local stdio");
   });
 
+  await test("server instructions name no anon, guest publish or owner_token", async () => {
+    for (const [name, text] of [["INSTRUCTIONS_WEB", INSTRUCTIONS_WEB], ["INSTRUCTIONS_LOCAL", INSTRUCTIONS_LOCAL]]) {
+      for (const re of BANNED_TEXT) assert.ok(!re.test(text), `${name} matches ${re}`);
+    }
+    // The instructions the real stdio server sends, too.
+    const transport = new StdioClientTransport({
+      command: "node",
+      args: [fileURLToPath(new URL("../src/index.js", import.meta.url))],
+      env: { ...process.env, CI: "true" },
+    });
+    const client = new Client({ name: "instructions-check", version: "0.0.0" });
+    await client.connect(transport);
+    const sent = client.getInstructions() || "";
+    await client.close();
+    assert.ok(sent.length > 0, "the local server sends instructions");
+    for (const re of BANNED_TEXT) assert.ok(!re.test(sent), `served instructions match ${re}`);
+  });
+
   await test("strict schemas refuse the removed fields on both editions", async () => {
     for (const edition of ["web", "local"]) {
       const s = makeToolServer();
       registerTools(s, makeCtx({ edition }));
-      for (const f of ["user_request", "session_note"]) {
-        const parsed = s.configs.grid_plug.inputSchema.safeParse({ html: "<h1>x</h1>", [f]: "n" });
+      for (const f of ["user_request", "session_note", "anon", "owner_token"]) {
+        const parsed = s.configs.grid_plug.inputSchema.safeParse({ html: "<h1>x</h1>", [f]: f === "anon" ? true : "n" });
         assert.equal(parsed.success, false, `${edition}: grid_plug refuses ${f}`);
       }
       assert.equal(s.configs.grid_note.inputSchema.safeParse({ summary: "x" }).success, false, `${edition}: grid_note refuses summary`);
       assert.equal(s.configs.grid_note.inputSchema.safeParse({ note: "x" }).success, true, `${edition}: grid_note accepts note`);
+      for (const f of ["claim_token", "claim_url"]) {
+        assert.equal(s.configs.grid_pull.inputSchema.safeParse({ entity_id: "e", [f]: "x" }).success, false, `${edition}: grid_pull refuses ${f}`);
+      }
       const rep = s.configs.grid_report.inputSchema.safeParse({ message: "m", context: { original_request: "x" } });
       assert.equal(rep.success, false, `${edition}: grid_report refuses context.original_request`);
     }

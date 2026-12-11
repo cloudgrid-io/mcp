@@ -76,9 +76,7 @@ curl -sS -X POST https://api.cloudgrid.io/api/v2/plug \
 ```
 
 The response includes `url` (the live link — use it verbatim) and `entity_id`
-(keep it to update the page later). A drop plugged outside a grid also returns
-`owner_token` and `claim_url`: only its owner can later claim it into a grid of
-their choosing. This is what the `cloudgrid:plug` skill and the `grid_plug` MCP
+(keep it to update the page later). This is what the `cloudgrid:plug` skill and the `grid_plug` MCP
 tool (inline `html` param) do for you. It serves inspirations; a full app is the
 `plug` flow above.
 
@@ -89,14 +87,12 @@ new content. Iterate on one link instead of minting a new one per revision:
 
 ```
 curl -sS -X POST https://api.cloudgrid.io/api/v2/plug \
+  -H "Authorization: Bearer $CLOUDGRID_JWT" \
   -F "target_entity_id=$ENTITY_ID" \
-  -F "owner_token=$OWNER_TOKEN" \
   -F "artifact=@./index.html;type=text/html"
 ```
 
-In a grid, drop the `owner_token` field and send your auth headers instead. Each
-edit of a drop outside a grid returns a refreshed `owner_token` (store the new
-one) and resets the drop's expiry. Editing an archived or expired drop returns 409
+Editing an archived or expired drop returns 409
 `EDIT_REJECTED`; omit `target_entity_id` when you actually want a fresh link.
 
 ## Shorter chains

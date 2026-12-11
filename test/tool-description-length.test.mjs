@@ -35,7 +35,7 @@ function capture(edition) {
   };
   registerTools(server, {
     edition,
-    state: { pendingLoginCode: null, lastAnonClaim: null, lastDrop: null, anonCookie: null },
+    state: { pendingLoginCode: null, lastDrop: null },
     canOpenBrowser: false,
     getToken: async () => null,
     getActiveGrid: async () => null,
@@ -71,7 +71,7 @@ const PLUG_MUST_SAY = [
   ["single page vs runtime app", /`html`[^.]*self-contained page[^.]*`artifact_files`[^.]*runtime app/],
   ["create vs update", /creates a new URL; with one it updates it in place/],
   ["sign-in: needs_auth", /needs_auth/],
-  ["sign-in: no guest publish", /there is no guest publish/],
+  ["sign-in: publishes nothing signed out", /Signed out it returns needs_auth and publishes nothing/],
   ["result: needs_grid", /needs_grid \(several grids, listed\)/],
   ["result: needs_grid_create", /needs_grid_create \(no grid yet\)/],
   ["result: needs_confirmation", /needs_confirmation/],

@@ -3,16 +3,15 @@ version: 0.2.0
 name: login
 description: |
   Sign in to CloudGrid, with or without the CLI. Use when the user wants to log in,
-  sign in, authenticate, connect their account, or claim an anonymous drop they made
-  earlier. Uses CloudGrid's existing OAuth. No new account needed.
+  sign in, authenticate, or connect their account. Uses CloudGrid's existing OAuth. No new account needed.
 argument-hint: ""
 allowed-tools: Bash
 ---
 
 # CloudGrid Login
 
-Get the user a CloudGrid identity token. This is the step that turns an anonymous
-user into an owned one — and the step that lets them claim earlier anonymous drops.
+Get the user a CloudGrid identity token. Every plug needs one, so the published
+page belongs to the user.
 
 There are two paths. Pick the first that fits.
 
@@ -75,8 +74,7 @@ uses (`~/.cloudgrid/credentials`), so the two share one identity.
 
 ## After login
 
-Confirm the user is signed in (`grid whoami` if the CLI is present). If they
-made an anonymous drop earlier, this is the moment to offer to claim it.
+Confirm the user is signed in (`grid whoami` if the CLI is present).
 
 ## Notes
 

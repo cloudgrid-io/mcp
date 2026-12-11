@@ -58,8 +58,7 @@ export function buildCreateProjectArgs({ kind, name, type, needs, dir, grid, org
 // Until a rendered login card is possible (blocked on #297's answer + the
 // directory submission), this text IS the whole login experience on every
 // client, so it is written to be RELAYED nearly verbatim. The user-facing part
-// comes first. Since #395 there is one option only — sign in (grid_login); there
-// is no guest publish. The model-directed steps (which tool to call,
+// comes first. There is one option only — sign in (grid_login). The model-directed steps (which tool to call,
 // do not choose, wait) are quarantined in a trailing (assistant: …) line so the
 // model does not read internal directions aloud. §23 voice: plain, no emoji, no
 // exclamation; say "plug" and "grid". The sign-in URL itself lands on its own
@@ -74,9 +73,8 @@ const escapeHtml = (s) =>
    .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
 // Publishing requires sign-in (#395): every entity must be owned by a real
-// account so the publisher is known. There is NO guest option — offering a path
-// the server will not honour strands the model (it asks, the user picks guest,
-// the next call fails). This is the same reasoning grid_hello applies at
+// account so the publisher is known. Offering a path the server will not
+// honour strands the model. This is the same reasoning grid_hello applies at
 // register.js's signed-out branch after mcp#336: say ONLY what the tool can
 // actually do, and route to the one recovery action (grid_login). §23 voice:
 // plain, no emoji, no exclamation; the model-directed step is quarantined in the
@@ -175,7 +173,7 @@ export function registerTools(server, ctx) {
   // aliases were removed entirely (founder directive, 2026-07-22): each alias
   // doubled the ListTools surface for pure clutter, clients enumerate tools
   // dynamically, and the renames' old names (grid_deploy, grid_set_sharing,
-  // grid_copy_app, grid_claim_anonymous_deploy, grid_download_source,
+  // grid_copy_app, grid_download_source,
   // grid_fetch, grid_logs) are gone rather than advertised as redirects.
   //
   // annotations.title is derived here from the tool's top-level title, so the
@@ -286,12 +284,10 @@ export function registerTools(server, ctx) {
     "grid_pull",
     {
       title: "Pull an app to edit in place",
-      description: "Pull an app to continue or edit it IN PLACE, like `git clone` of the SAME entity: the next plug with its target_entity_id updates that entity, and the team sees the new version. Requires push access (owner or collaborator). For an app the caller can only view, it returns can_edit: false and the options that remain (a separate copy, or push access to the same entity), and changes nothing. A drop plugged outside any grid is claimed into a chosen grid with its `claim_token`; only the drop's owner can claim it. Serves requests to continue, edit, or work on an app the user owns or collaborates on. Requires sign-in. Returns the entity_id, slug, grid, url, and whether the caller can edit it.",
+      description: "Pull an app to continue or edit it IN PLACE, like `git clone` of the SAME entity: the next plug with its target_entity_id updates that entity, and the team sees the new version. Requires push access (owner or collaborator). For an app the caller can only view, it returns can_edit: false and the options that remain (a separate copy, or push access to the same entity), and changes nothing. Serves requests to continue, edit, or work on an app the user owns or collaborates on. Requires sign-in. Returns the entity_id, slug, grid, url, and whether the caller can edit it.",
       inputSchema: {
-        entity_id: z.string().optional().describe("The entity id to pull. Defaults to the drop made outside a grid in this session, if any."),
+        entity_id: z.string().optional().describe("The entity id to pull. Defaults to the entity plugged earlier in this session, if any."),
         grid: z.string().optional().describe("Grid to resolve a bare slug in. Required only when you belong to more than one grid."),
-        claim_token: z.string().optional().describe("Claiming a drop plugged outside a grid: its owner token, which claims that drop into your grid. Only the drop's owner can claim it."),
-        claim_url: z.string().optional().describe("Alternative to claim_token: the claim_url from the plug result; the token is read from it."),
       },
       outputSchema: {
         entity_id: z.string().optional().describe("The entity you pulled."),
@@ -457,15 +453,14 @@ export function registerTools(server, ctx) {
     ),
     target_entity_id: z.string().optional().describe(
       "Present → RE-PLUG: update this exact entity in place (same entity_id, slug, URL, plug history). " +
-      "Absent → CREATE a new entity. This is the durable handle a previous plug returned. " +
-      "Re-plugging a drop that was plugged outside a grid also needs its owner_token.",
+      "Absent → CREATE a new entity. This is the durable handle a previous plug returned.",
     ),
     grid: z.string().optional().describe(
       "On create: the grid slug to plug into, chosen by the user. Omitted for a user with more than one grid, " +
       "the result is needs_grid with the grid list to choose from; a single-grid user is not asked. The grid " +
       "sets the new entity's URL, which members can see it, and its datastore tier and namespace. On re-plug the entity stays in its grid " +
       "grids, but pass its home grid here when it differs from your active grid (the API checks your " +
-      "membership in the entity's grid). A drop plugged outside a grid stays outside until its owner claims it into one.",
+      "membership in the entity's grid).",
     ),
     slug: z.string().optional().describe(
       "Alternative RE-PLUG handle: paired with `grid`, resolves to an existing entity (the pickup " +
@@ -484,15 +479,6 @@ export function registerTools(server, ctx) {
       kind: z.enum(["inspiration", "app", "agent"]).optional().describe("Force the detected kind; omit to let the server auto-detect."),
       yaml: z.string().optional().describe("An inline cloudgrid.yaml override used as a detection hint."),
     }).optional().describe("Classification hints for the CREATE path (not entity targeting, which is target_entity_id)."),
-    anon: z.boolean().optional().describe(
-      "Deprecated and ignored: it does not publish. A new plug needs sign-in: without it the result is needs_auth and " +
-      "nothing is published, even with anon: true. Editing a drop " +
-      "that was plugged outside a grid takes target_entity_id + owner_token.",
-    ),
-    owner_token: z.string().optional().describe(
-      "The owner token of a drop plugged outside a grid; it authorizes its re-plug (with target_entity_id). " +
-      "Re-minted on every such edit; the newest one from the result is the valid one.",
-    ),
     confirm_new_app: z.boolean().optional().describe(
       "Set true to confirm plugging a source that already contains a cloudgrid.yaml as a NEW runtime app. " +
       "On a create, if the source has a cloudgrid.yaml and this is not set, the result is needs_confirmation " +
@@ -522,7 +508,7 @@ export function registerTools(server, ctx) {
         "runtime app; cloudgrid.yaml declares its needs)" +
         (ctx.edition === "web" ? ". " : ", or `path` (local folder, file, or .zip). ") +
         "No target_entity_id (or grid+slug) creates a new URL; with one it updates it in place. " +
-        `Signed out it returns needs_auth and publishes nothing (${ctx.edition === "web" ? "the user signs in through the CloudGrid connector" : "the user signs in with the local browser sign-in"}); there is no guest publish. ` +
+        `Signed out it returns needs_auth and publishes nothing (${ctx.edition === "web" ? "the user signs in through the CloudGrid connector" : "the user signs in with the local browser sign-in"}). ` +
         "Also publishing nothing: needs_grid (several grids, listed), needs_grid_create (no grid yet), " +
         "needs_confirmation (the source has a cloudgrid.yaml). " +
         "Page source is public; known API key shapes are rejected. " +
@@ -532,14 +518,11 @@ export function registerTools(server, ctx) {
       outputSchema: {
         entity_id: z.string().optional().describe("Globally unique: the target_entity_id for a re-plug."),
         slug: z.string().optional().describe("Grid-scoped slug."),
-        grid: z.string().nullable().optional().describe("Home grid slug; null for a drop plugged outside any grid."),
+        grid: z.string().nullable().optional().describe("Home grid slug."),
         url: z.string().optional().describe("Canonical serving URL (stable across re-plugs; server-composed, flat-arch-aware)."),
         poll_url: z.string().optional().describe("Deploy status path while building (runtimes only)."),
         status: z.string().optional().describe("live | building | created | updated …"),
         source: z.string().optional().describe("Transport used for this deploy: `path` (disk), `html`, or `artifact_files` (inline). Inline copies risk truncation on large files."),
-        claim_url: z.string().optional().describe("Drops plugged outside a grid: the link the owner opens to claim it into a grid of their choosing."),
-        claim_message: z.string().optional().describe("Drops plugged outside a grid: the claim note for the owner."),
-        owner_token: z.string().optional().describe("Drops plugged outside a grid: the bearer owner token (re-plug + claim). Re-minted on every such edit; the newest is the valid one."),
         console_url: z.string().optional().describe("Emitted on every non-building plug (both editions): a link to the grid in the console."),
         current_visibility: z.string().optional().describe("Who can open it now, as the API reports it after this plug: private, grid, link, authenticated, space, or public. Absent when the API did not confirm it."),
         visibility_options: z.array(z.object({
@@ -552,7 +535,7 @@ export function registerTools(server, ctx) {
         // they validate: (1) the grid-picker "which grid?" ask (resolveGridOrAsk),
         // and (2) the signed-in CLI-fallback recovery.
         needs_grid: z.boolean().optional().describe("Grid-picker ask: the user has more than one grid and none was given; nothing was created. The chosen slug goes in `grid`."),
-        needs_auth: z.boolean().optional().describe(`Auth gate: a NEW deploy was attempted while not signed in, and nothing was published. ${ctx.edition === "web" ? "The user signs in to CloudGrid through their AI tool" : "The user signs in through the local browser sign-in"}. There is no guest or anonymous publish option.`),
+        needs_auth: z.boolean().optional().describe(`Auth gate: a plug was attempted while not signed in, and nothing was published. ${ctx.edition === "web" ? "The user signs in to CloudGrid through their AI tool" : "The user signs in through the local browser sign-in"}.`),
         needs_org: z.boolean().optional().describe("Alias of needs_grid (legacy picker alias)."),
         grids: z.array(z.object({
           slug: z.string(),
@@ -628,25 +611,16 @@ export function registerTools(server, ctx) {
             });
           }
         }
+        // Every plug, create or re-plug, needs the signed-in account (#395,
+        // #522): signed out, nothing is published.
+        const token = await ctx.getToken();
+        if (!token) {
+          return okResult({
+            text: authAskSignedOut(ctx),
+            structured: { needs_auth: true },
+          });
+        }
         if (!isEdit) {
-          const token = await ctx.getToken();
-          // CREATE requires sign-in (#395). Every published entity must be owned
-          // by a known account so "who published this?" is answerable. `anon:
-          // true` no longer selects a guest wire — an unauthenticated create is
-          // refused and publishes nothing. The guest/anon path is GONE for
-          // create; it survives only for editing pre-cutover drops (the
-          // owner-token wire, which is an EDIT and never reaches here).
-          if (!token) {
-            if (ctx.state) ctx.state.authChoiceOffered = true;
-            return okResult({
-              text: authAskSignedOut(ctx),
-              structured: { needs_auth: true },
-            });
-          }
-          // Signed in — never ride the anon wire on a create. Drop a stale
-          // `anon: true` so it cannot re-select the guest wire inside runPlug
-          // (runPlug keys the wire on `anon === true` for creates).
-          if (input?.anon) input = { ...(input || {}), anon: false };
           const decision = await resolveGridOrAsk(ctx, {
             token,
             suppliedGrid: input?.grid,

@@ -30,8 +30,7 @@ Deploy or share a creation and get a public URL. This is the one deploy/share ve
 ## Share a single HTML page (the fast path)
 
 No CLI needed, but publishing needs a CloudGrid account so the page belongs to the
-user. If they are not signed in, run the `cloudgrid:login` skill first — there is no
-guest or sign-in-free publish. Write the page to a single self-contained HTML file
+user. If they are not signed in, run the `cloudgrid:login` skill first. Write the page to a single self-contained HTML file
 (a full document starting with `<!doctype html>` or `<html>`; wrap a fragment in a
 minimal document). Then POST it to the unified plug endpoint with your credentials:
 
@@ -57,11 +56,8 @@ returns `needs_auth` and publishes nothing — call `grid_login`, then re-call i
 
 `/api/v2/plug` is a unified create-or-update endpoint. The switch is the
 `target_entity_id` form field: absent → create (new URL); present → update the
-SAME entity (same slug, same URL, new content). Signed in, use your normal auth
-headers. A page dropped anonymously before sign-in was required is edited with its
-`owner_token` instead; every such edit REFRESHES the `owner_token` (store the
-newest) and resets the expiry. Editing an
-archived/expired page returns **409 `EDIT_REJECTED`** — it never silently creates.
+SAME entity (same slug, same URL, new content), with your normal auth headers.
+Editing an archived/expired page returns **409 `EDIT_REJECTED`** — it never silently creates.
 
 Print the `url` on its own line so it can be copied in one go. A single page is an
 **inspiration only** — a full app needs the deploy flow below.

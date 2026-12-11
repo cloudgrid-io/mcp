@@ -3,7 +3,7 @@
 // Since v0.21.19 (#396) a new plug needs sign-in. So this script checks two
 // things:
 //
-//   1. Signed out — always runs. A create with `anon: true` returns needs_auth
+//   1. Signed out — always runs. A create returns needs_auth
 //      and publishes nothing. The server refuses before any publish request is
 //      sent, so this is safe to run against the live API at any time. The
 //      server runs with an empty CLOUDGRID_HOME, so it is signed out even on a
@@ -53,9 +53,9 @@ const html = "<h1>Plugged from the MCP smoke test</h1>";
 await withServer(isolatedHome(), async (client) => {
   const res = await client.callTool({
     name: "grid_plug",
-    arguments: { html, anon: true, filename: "drop-smoke.html" },
+    arguments: { html, filename: "drop-smoke.html" },
   });
-  logOutput("signed-out create (anon: true)", res);
+  logOutput("signed-out create", res);
   assertSignedOutCreateRefused("1.", res);
 });
 

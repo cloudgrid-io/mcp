@@ -20,8 +20,6 @@ export const MCP_VERSION = (() => {
   }
 })();
 
-// Anti-abuse cap — unauthenticated publishing is the primary abuse surface.
-export const ANON_HTML_MAX_BYTES = 2_000_000;
 // Product cap for authed inline plugs. The server accepts up to 150 MB
 // (express.json body limit; nginx ingress allows 200m), so this guard is
 // ~6x stricter by design — a normal page is well under 1 MB, and past

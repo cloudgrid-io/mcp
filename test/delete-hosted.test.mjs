@@ -164,7 +164,7 @@ try {
     ];
     const handlerCtx = {
       edition: "web",
-      state: { pendingLoginCode: null, lastAnonClaim: null, lastDrop: null, anonCookie: null },
+      state: { pendingLoginCode: null, lastDrop: null },
       canOpenBrowser: false,
       getToken: async () => "jwt-1",
       getActiveGrid: async () => "alpha",
@@ -200,7 +200,7 @@ try {
     ];
     const handlerCtx = {
       edition: "web",
-      state: { pendingLoginCode: null, lastAnonClaim: null, lastDrop: null, anonCookie: null },
+      state: { pendingLoginCode: null, lastDrop: null },
       canOpenBrowser: false,
       getToken: async () => "jwt-1",
       getActiveGrid: async () => "solo",

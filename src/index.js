@@ -26,7 +26,7 @@ const { version } = JSON.parse(readFileSync(new URL("../package.json", import.me
 
 const ctx = {
   edition: "local",
-  state: { pendingLoginCode: null, lastAnonClaim: null, lastDrop: null, anonCookie: null },
+  state: { pendingLoginCode: null, lastDrop: null },
   canOpenBrowser: true,
   getToken: async () => (await readCredentials())?.jwt ?? null,
   getCredentialsStatus: async () => await readCredentialsStatus(),

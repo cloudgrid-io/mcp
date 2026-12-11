@@ -36,7 +36,7 @@ const plugReplies = [
 function makeCtx({ token = "jwt", edition = "local", activeGrid = null } = {}) {
   return {
     edition,
-    state: { pendingLoginCode: null, lastAnonClaim: null, lastDrop: null, anonCookie: null },
+    state: { pendingLoginCode: null, lastDrop: null },
     canOpenBrowser: false,
     getToken: async () => token,
     getActiveGrid: async () => activeGrid,
