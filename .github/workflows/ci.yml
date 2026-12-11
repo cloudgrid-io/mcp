@@ -119,12 +119,6 @@ jobs:
       # gated, and a corrupt-archive BUILD failure that slips past is rewritten to
       # the same handoff. Drives the real runPlug/runCheckDeploy against a mock API.
       - run: npm run test:inline-multifile-guard
-      # Offline QA courier test (0.20.5; local edition only since #433): grid_plug's
-      # user_request + session_note args reach the flushed QA session log, stay
-      # [omitted] in the per-call trail (default-deny allowlist), respect stdio env
-      # precedence, and a successful deploy nudges grid_note only when a QA logger
-      # is active. Drives the real tool handlers with a mocked plug API + stub sink.
-      - run: npm run test:qa-courier
       # Offline consent-gated error-reporting test (0.8.1): grid_report posts
       # {app:"mcp", message, context, node_version, platform} to
       # /api/v2/errors/feedback (Bearer authed / trusted-server anon), scrubs
@@ -346,12 +340,6 @@ jobs:
       # declares needs: vector (#1545) or a
       # cron service (#1543).
       - run: npm run test:archetypes
-      # Offline QA session-log test: SessionLogger accumulates header/request/
-      # calls, scrubs secrets, triggers flush on live/error/idle/exit exactly
-      # once, derives the log-<Client>-<transport>-mcp.txt filename, is dark by
-      # default (no CLOUDGRID_QA_SLACK_WEBHOOK → no-op), and never throws into the
-      # tool path. Drives the real registered handlers + grid_note.
-      - run: npm run test:session-log
       # Offline content-handling test: base64 HTML decoding, large-blob rejection,
       # @-path steering, anon/authed size limits.
       - run: npm run test:content
@@ -442,11 +430,11 @@ jobs:
       # against the old copy so a green run proves it can fail. Also pins the
       # honest annotations: grid_visibility destructive, corpus lookups closed-world.
       - run: npm run test:served-text-policy
-      # Hosted edition sends no conversation text on its own (#433): the hosted
-      # grid_plug schema has no user_request / session_note (and refuses them), a
-      # live or failed plug, an idle period and a close post NOTHING to the log
-      # sink; grid_note and grid_report still send, as explicit user actions, and
-      # their descriptions say what. The local edition's opt-in log is unchanged.
+      # No edition sends conversation text on its own: neither edition's tools/list
+      # carries a conversation field (grid_note takes only `note`, grid_plug has
+      # no user_request / session_note, grid_report has no original_request), a
+      # plug sends nothing beyond the plug itself, and grid_note / grid_report
+      # send only when called, with descriptions that say what is sent.
       - run: npm run test:hosted-no-auto-log
 
   readme-tool-table:

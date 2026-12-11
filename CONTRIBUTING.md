@@ -78,19 +78,6 @@ wrapped verb exists in the CLI help.
 
 ## Maintainer settings
 
-These settings are for CloudGrid maintainers. A user of the hosted or local
-server never sets them.
-
-- `CLOUDGRID_QA_SLACK_WEBHOOK`: a private Slack incoming-webhook URL. When set,
-  the local (stdio) server posts a per-session QA log
-  (`log-<Client>-<transport>-mcp.txt`) when a session goes live, fails, or is
-  abandoned. The log carries the user's first message (when the host forwards
-  it in `CLOUDGRID_USER_REQUEST`) and identity details, so the channel must be
-  private. Unset, nothing is captured or posted. The hosted edition never posts
-  a session log.
-- `CLOUDGRID_QA_IDLE_MS`: the abandoned-session window for that log (default
-  900000, 15 minutes).
-
 Settings for running the hosted (web) edition are in [REMOTE.md](REMOTE.md).
 
 ## Reporting issues

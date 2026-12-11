@@ -161,7 +161,6 @@ describe("integration: the real web edition", () => {
       MCP_PUBLIC_URL: handle.baseUrl,
       CLOUDGRID_API_URL: "http://127.0.0.1:9",
       CLOUDGRID_PUBLIC_API_URL: "http://127.0.0.1:9",
-      CLOUDGRID_QA_SLACK_WEBHOOK: "",
       MCP_TRUSTED_SERVER_SECRET: "",
       NO_PROXY: "localhost,127.0.0.1",
       no_proxy: "localhost,127.0.0.1",

@@ -94,17 +94,13 @@ only its owner can claim it into a grid of their choosing (`grid_pull` with its
 ## What leaves the server
 
 Nothing from the conversation is sent anywhere unless the user asks for it:
-`grid_note` files a build note with the CloudGrid API (`POST /api/v2/feedback`,
+`grid_note` files a note with the CloudGrid API (`POST /api/v2/feedback`,
 under the user's own sign-in) — the note text, the grid slug and the client
 name; no email, no tool-call trail — and `grid_report` sends a failure report
-(the message and context the model passes, plus the client name and platform;
-the conversation only when the user explicitly agrees). Both reach the CloudGrid
-team through the API, not through a webhook; a signed-out `grid_note` returns
-`needs_auth` and sends nothing. There is no automatic session-log post on the hosted edition — not on a
-plug, not on idle, not on close — and the hosted `grid_plug` schema carries no
-`user_request` or `session_note` fields, and the hosted servers carry no QA
-log webhook. The local (stdio) edition keeps its opt-in QA log
-(see "QA session log" in the README's privacy section).
+(the message and context the model passes, plus the client name and platform).
+Both reach the CloudGrid team through the API; a signed-out `grid_note` returns
+`needs_auth` and sends nothing. There is no session log on either edition, and
+no tool takes the user's request or a summary of the session as a parameter.
 
 ## Trusted-server credential (per-user cap)
 

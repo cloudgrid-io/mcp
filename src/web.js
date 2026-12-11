@@ -45,8 +45,6 @@ import { createRefreshStore, createMemoryBackend } from "./refresh-store.js";
 import { createRedisClient } from "./redis-client.js";
 import { mountLanding } from "./landing.js";
 import { mountOpenAiChallenge } from "./openai-challenge.js";
-import { createSessionLogger } from "./session-logger.js";
-import { createSink } from "./log-sink.js";
 import { INSTRUCTIONS_WEB } from "./playbook.js";
 import { createWebIdentity } from "./web-identity.js";
 import { createErrorHandler } from "./web-errors.js";
@@ -495,8 +493,8 @@ async function buildSession(sessionId, principal, protocolVersion, mode = "call"
     },
   });
   transport.onclose = () => {
-    // No session-log post on close (#433): the hosted edition sends nothing
-    // unless the user asks for it through grid_note or grid_report.
+    // Nothing is sent on close: conversation text leaves only through
+    // grid_note or grid_report, at the user's request.
     if (transport.sessionId && transports.get(transport.sessionId) === transport) {
       dropSession(transport.sessionId);
     }
@@ -507,19 +505,6 @@ async function buildSession(sessionId, principal, protocolVersion, mode = "call"
   webCtx.authMode = mode;
   webCtx.boundSub = principal?.sub ?? null;
   setSessionContext(sessionId, webCtx);
-  // Session logger for this MCP session (dark by default, and the hosted
-  // servers carry no webhook). Explicit-only (#433): it never posts — not on a
-  // plug, on idle, or on close. The hosted grid_note POSTs to the CloudGrid API
-  // instead (runNote). No user_request seed and no courier args — the hosted
-  // grid_plug schema has none.
-  webCtx.sessionId = sessionId;
-  webCtx.logger = createSessionLogger({
-    transport: "hosted",
-    sessionId,
-    sink: createSink(process.env),
-    ctx: webCtx,
-    explicitOnly: true,
-  });
   registerTools(server, webCtx);
   // Capture the calling agent's clientInfo (name+version) for this session once
   // the MCP handshake completes, so grid_report can attribute the origin

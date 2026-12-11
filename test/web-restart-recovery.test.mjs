@@ -84,7 +84,6 @@ function childEnv(h) {
     // session behind each token. Nothing here reaches production.
     CLOUDGRID_API_URL: acceptingApi.base,
     CLOUDGRID_PUBLIC_API_URL: acceptingApi.base,
-    CLOUDGRID_QA_SLACK_WEBHOOK: "",
     MCP_TRUSTED_SERVER_SECRET: "",
     // Session ids are signed; a stable key is what lets a restarted process
     // recognise an id its predecessor issued. Production uses the trusted-server

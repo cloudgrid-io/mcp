@@ -153,7 +153,6 @@ function baseEnv(port, extra) {
     MCP_PUBLIC_URL: `http://127.0.0.1:${port}`,
     CLOUDGRID_API_URL: "http://127.0.0.1:1",
     CLOUDGRID_PUBLIC_API_URL: "http://127.0.0.1:1",
-    CLOUDGRID_QA_SLACK_WEBHOOK: "",
     MCP_TRUSTED_SERVER_SECRET: "",
     // This file tests session and rate limits, not sign-in: its client gets the
     // per-call signal, so it can open sessions and browse without a token.

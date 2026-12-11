@@ -51,7 +51,7 @@ copy("LICENSE");
 // tools.js was split into src/tools/*.js (0.20.12): the barrel shipped without
 // its modules, so the .mcpb crashed on boot with ERR_MODULE_NOT_FOUND and
 // Desktop reported "MCP CloudGrid could not connect". Never allowlist src again.
-copy("src"); // index.js, tools.js + tools/, playbook.js, corpus/, widgets/, cli-shim, auth, session-logger, log-sink, …
+copy("src"); // index.js, tools.js + tools/, playbook.js, corpus/, widgets/, cli-shim, auth, …
 copy("assets/cloudgrid-icon-512.png");
 
 // Install production deps (clean, no dev deps, no scripts to avoid side-effects)

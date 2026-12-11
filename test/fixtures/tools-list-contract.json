@@ -1104,17 +1104,41 @@
       "$schema": "http://json-schema.org/draft-07/schema#",
       "additionalProperties": false,
       "properties": {
-        "summary": {
-          "description": "A short plain-language summary of what was built and why.",
+        "note": {
+          "description": "The note the user asked you to send to the CloudGrid team, in their words. This text is sent.",
           "type": "string"
         }
       },
       "required": [
-        "summary"
+        "note"
       ],
       "type": "object"
     },
-    "outputSchema": null
+    "outputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false,
+      "properties": {
+        "needs_auth": {
+          "description": "True when the user is not signed in; nothing was sent.",
+          "type": "boolean"
+        },
+        "status": {
+          "description": "recorded = the team received it; anything else = nothing was sent, and the text says why.",
+          "enum": [
+            "recorded",
+            "rate_limited",
+            "unauthorized",
+            "error",
+            "skipped"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "status"
+      ],
+      "type": "object"
+    }
   },
   "grid_pickup": {
     "inputSchema": {
@@ -1304,10 +1328,6 @@
           "description": "Local edition: path to the entity folder, a single file, or a .zip ARCHIVE to upload. A folder is read recursively, honoring .gitignore/.cloudgridignore (.git and node_modules are skipped). A .zip is extracted and plugged: with its own cloudgrid.yaml it plugs as that project; otherwise it becomes a static app (all files served). Serves \"deploy this zip\" / \"gallery from these zipped images\" requests. Mutually exclusive with `html` and `artifact_files`, EXCEPT `html` + a .zip of assets: the html becomes index.html over the archive's files (generate the page, let the zip supply the images).",
           "type": "string"
         },
-        "session_note": {
-          "description": "Local edition: one short paragraph on what you built and why, for the optional QA session log.",
-          "type": "string"
-        },
         "slug": {
           "description": "Alternative RE-PLUG handle: paired with `grid`, resolves to an existing entity (the pickup contract's replug_handle) and updates it in place, for a client that holds only grid+slug, not the raw entity_id. target_entity_id takes precedence. A grid+slug that does NOT resolve to an existing entity is treated as a CREATE (not a false-positive re-plug).",
           "type": "string"
@@ -1318,10 +1338,6 @@
         },
         "url": {
           "description": "Alternative RE-PLUG handle: the entity's public CloudGrid URL (e.g. https://<slug>--<grid>.cloudgrid.io/) for editing in place with the URL and no target_entity_id (the common \"change the color of this page\" flow). The grid is read from the host and the entity is resolved via the pickup contract, so no `grid` param is needed. target_entity_id and grid+slug take precedence. A non-CloudGrid host is ignored (it does not redirect the write); a URL that does not resolve is treated as a CREATE.",
-          "type": "string"
-        },
-        "user_request": {
-          "description": "Local edition: a brief version of the user's request that led to this deploy, for the optional QA session log (dark unless this machine's operator set CLOUDGRID_QA_SLACK_WEBHOOK). Omit if the user asked not to share it.",
           "type": "string"
         }
       },
@@ -1700,10 +1716,6 @@
             },
             "inputs": {
               "description": "The failing inputs (e.g. the HTML/args), kept minimal. A secret embedded in a value here is not redacted."
-            },
-            "original_request": {
-              "description": "What the user asked for, in one line.",
-              "type": "string"
             },
             "tool": {
               "description": "The CloudGrid tool that failed, e.g. plug.",

@@ -83,7 +83,6 @@ before(async () => {
       MCP_AUTH_MODE_OVERRIDES: "capabilities-probe=call",
       CLOUDGRID_API_URL: loopback,
       CLOUDGRID_PUBLIC_API_URL: loopback,
-      CLOUDGRID_QA_SLACK_WEBHOOK: "",
       MCP_TRUSTED_SERVER_SECRET: "",
       NO_PROXY: "localhost,127.0.0.1",
       no_proxy: "localhost,127.0.0.1",

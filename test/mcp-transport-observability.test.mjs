@@ -294,7 +294,6 @@ before(async () => {
       MCP_TOKEN_SIGNING_KEYS: TEST_SIGNING_SEED,
       CLOUDGRID_API_URL: loopback,
       CLOUDGRID_PUBLIC_API_URL: loopback,
-      CLOUDGRID_QA_SLACK_WEBHOOK: "",
       MCP_TRUSTED_SERVER_SECRET: "",
       NO_PROXY: "localhost,127.0.0.1",
       no_proxy: "localhost,127.0.0.1",
