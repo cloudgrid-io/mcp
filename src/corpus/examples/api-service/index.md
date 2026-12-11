@@ -44,7 +44,7 @@ needs:
   "type": "module",
   "main": "src/index.js",
   "scripts": { "start": "node src/index.js" },
-  "dependencies": { "mongodb": "^6.12.0" }
+  "dependencies": { "mongodb": "^7.9.0" }
 }
 ```
 
