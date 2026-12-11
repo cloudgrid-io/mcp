@@ -21,6 +21,8 @@ import { cliTool, tryOpenBrowser } from "./cli.js";
 import {
   fetchUserOrgs,
   resolveGridOrAsk,
+  fetchGridSuggestion,
+  needsGridCreateText,
   detectSourceManifest,
   runReport,
   runNote,
@@ -1031,7 +1033,11 @@ export function registerTools(server, ctx) {
       }
       if (grids.length === 0) {
         // Structured output stays `orgs` (its declared schema); user text says grid.
-        return okResult({ text: "No grids found.", structured: { orgs: [] } });
+        // cloudgrid#7445: with no grid, the text carries the suggested name and
+        // the question to ask (text only, as needs_grid_create on grid_plug).
+        const suggestion = await fetchGridSuggestion(token);
+        const text = suggestion ? `No grids found. ${needsGridCreateText(suggestion, "grid_plug")}` : "No grids found.";
+        return okResult({ text, structured: { orgs: [] } });
       }
       const activeGrid = await ctx.getActiveGrid();
       const annotated = grids.map((o) => ({

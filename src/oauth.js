@@ -205,6 +205,32 @@ export function nativeAppFor(uri) {
   }
 }
 
+// cloudgrid#7445 — the AI tool a redirect belongs to, as the slug the API's
+// `/auth/login?tool=` reads (its closed list). Read from the redirect the client
+// registered, the part the user can check on the consent step, never from the
+// self-asserted client_name. An exact host or its subdomain; anything else is "".
+const REDIRECT_HOST_TOOLS = [
+  ["claude.ai", "claude"],
+  ["chatgpt.com", "chatgpt"],
+  ["chat.openai.com", "chatgpt"],
+];
+const NATIVE_APP_TOOLS = new Map([["cursor:", "cursor"]]);
+
+export function aiToolForRedirect(uri) {
+  try {
+    const u = new URL(String(uri));
+    if (NATIVE_APP_TOOLS.has(u.protocol)) return NATIVE_APP_TOOLS.get(u.protocol);
+    if (u.protocol !== "https:") return "";
+    const host = u.hostname.toLowerCase();
+    for (const [h, tool] of REDIRECT_HOST_TOOLS) {
+      if (host === h || host.endsWith(`.${h}`)) return tool;
+    }
+    return "";
+  } catch {
+    return "";
+  }
+}
+
 // Returns null when the URI is acceptable, else a reason for error_description.
 export function redirectUriProblem(uri) {
   if (typeof uri !== "string" || uri === "") return "redirect_uri must be a non-empty string.";
@@ -726,7 +752,7 @@ export function mountOAuth(app, opts) {
     res.send(
       interstitialHtml({
         sid,
-        loginUrl: buildLoginUrl(cgCode),
+        loginUrl: buildLoginUrl(cgCode, aiToolForRedirect(redirect_uri)),
         clientName: shownClientName(client.client_name, redirect_uri),
         redirectHost: new URL(String(redirect_uri)).host,
         redirectApp: nativeAppFor(redirect_uri),
