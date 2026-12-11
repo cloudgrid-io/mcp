@@ -6,6 +6,11 @@ updates:
       interval: weekly
     commit-message:
       prefix: "ci"
+    groups:
+      # init and analyze must move together; a split bump runs mismatched halves.
+      codeql-action:
+        patterns:
+          - "github/codeql-action*"
 
   - package-ecosystem: npm
     directory: /
