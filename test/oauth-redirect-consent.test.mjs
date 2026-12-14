@@ -8,7 +8,7 @@
 // OAuth HTML response refuses framing, and interpolated values are escaped.
 //
 // Boots the connected edition as a child process, the same harness the other
-// OAuth tests use. No upstream is needed: nothing here reaches sign-in.
+// OAuth tests use. The upstream is a loopback stub that only starts a sign-in.
 
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
@@ -17,6 +17,7 @@ import { createServer } from "node:http";
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { TEST_SIGNING_SEED } from "./helpers/mcp-tokens.mjs";
+import { startDeviceStartStub } from "./helpers/device-start-stub.mjs";
 
 const SECRET = "test-oauth-hmac-secret-redirect-consent-00000";
 const CLAUDE_CALLBACK = "https://claude.ai/api/mcp/auth_callback";
@@ -28,6 +29,9 @@ async function listen(server, p = 0) {
   await new Promise((resolve, reject) => { server.once("error", reject); server.listen(p, "127.0.0.1", resolve); });
   return server.address().port;
 }
+
+const stubApi = await startDeviceStartStub();
+after(() => stubApi.close());
 
 async function startWeb() {
   const reservation = createServer();
@@ -42,8 +46,8 @@ async function startWeb() {
       MCP_REQUIRE_AUTH: "1",
       MCP_OAUTH_HMAC_SECRET: SECRET,
       MCP_TOKEN_SIGNING_KEYS: TEST_SIGNING_SEED,
-      CLOUDGRID_API_URL: "http://127.0.0.1:1",
-      CLOUDGRID_PUBLIC_API_URL: "http://127.0.0.1:1",
+      CLOUDGRID_API_URL: stubApi.url,
+      CLOUDGRID_PUBLIC_API_URL: stubApi.url,
       MCP_TRUSTED_SERVER_SECRET: "",
       NO_PROXY: "localhost,127.0.0.1", no_proxy: "localhost,127.0.0.1",
       HTTPS_PROXY: "", HTTP_PROXY: "", https_proxy: "", http_proxy: "",

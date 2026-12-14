@@ -122,7 +122,7 @@ function makeJwt(claims) {
     const validToken = makeJwt({ sub: "u_test", email: "test@example.com", exp: Math.floor(Date.now() / 1000) + 3600 });
     const ctx3 = {
       edition: "local",
-      state: { pendingLoginCode: null, lastDrop: null },
+      state: { pendingLogin: null, lastDrop: null },
       canOpenBrowser: false,
       getToken: async () => validToken,
       getActiveGrid: async () => "my-grid",

@@ -160,7 +160,7 @@ function capture(edition) {
   };
   registerTools(server, {
     edition,
-    state: { pendingLoginCode: null, lastDrop: null },
+    state: { pendingLogin: null, lastDrop: null },
     canOpenBrowser: false,
     getToken: async () => null,
     getActiveGrid: async () => null,
