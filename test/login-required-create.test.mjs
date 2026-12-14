@@ -11,6 +11,7 @@
 //
 // Run: node test/login-required-create.test.mjs
 import { registerTools } from "../src/tools.js";
+import { deviceStartBody } from "./helpers/device-start-stub.mjs";
 
 let failures = 0;
 const check = (label, cond) => { console.log(`${cond ? "ok  " : "FAIL"} ${label}`); if (!cond) failures++; };
@@ -30,7 +31,7 @@ function capture(ctx, names = ["grid_plug", "grid_pull", "grid_login"]) {
 function makeCtx({ token = null, grids = [], edition = "local" } = {}) {
   return {
     edition,
-    state: { pendingLoginCode: null, lastDrop: null },
+    state: { pendingLogin: null, lastDrop: null },
     canOpenBrowser: false,
     getToken: async () => token,
     getActiveGrid: async () => (grids[0]?.slug ?? null),
@@ -82,6 +83,9 @@ globalThis.fetch = async (url, opts = {}) => {
     try { body = typeof opts.body === "string" ? JSON.parse(opts.body) : null; } catch { /* noop */ }
     calls.push({ kind: "pickup", url: u, headers, body });
     return json({ url: "https://grid-a.cloudgrid.io/s1", slug: "s1", grid: "grid-a", owner: { is_you: true }, capabilities: { replug: true } });
+  }
+  if (u.endsWith("/auth/device/start")) {
+    return json(deviceStartBody());
   }
   calls.push({ kind: "other", url: u, headers });
   return json({});

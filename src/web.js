@@ -281,7 +281,7 @@ function negotiateProtocol(requested) {
 function makeWebContext(sessionId, identity) {
   return {
     edition: "web",
-    state: { pendingLoginCode: null, lastDrop: null },
+    state: { pendingLogin: null, lastDrop: null },
     canOpenBrowser: false,
     identity,
     getToken: identity.getToken,
@@ -471,7 +471,7 @@ function bindRequestIdentity(req, sessionId, principal, res) {
   }
   if (!ctx.boundSub) {
     ctx.boundSub = principal.sub;
-    ctx.state = { pendingLoginCode: null, lastDrop: null, client: ctx.state.client };
+    ctx.state = { pendingLogin: null, lastDrop: null, client: ctx.state.client };
   }
   ctx.identity.captureTransportToken(principal.platformToken);
   return true;

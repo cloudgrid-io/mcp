@@ -30,7 +30,7 @@ function captureDeploy(ctx) {
 function makeCtx({ token = null, grids = [] } = {}) {
   return {
     edition: "local",
-    state: { pendingLoginCode: null, lastDrop: null },
+    state: { pendingLogin: null, lastDrop: null },
     canOpenBrowser: false,
     getToken: async () => token,
     getActiveGrid: async () => (grids[0]?.slug ?? null),

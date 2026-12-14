@@ -1,11 +1,16 @@
 // CLI-free sign-in against CloudGrid's existing OAuth backend.
 //
-// The flow is the same one `grid login` uses, driven without the CLI:
-//   1. pick a UUID `code`
-//   2. user opens GET /auth/login?code=<code> and signs in with Google
-//   3. poll GET /auth/status?code=<code> until it returns the signed JWT (once)
+// Sign-in uses the server-issued device code (RFC 8628):
+//   1. POST /auth/device/start returns { device_code, user_code, interval }
+//   2. user opens GET /auth/login?code=<user_code> and signs in
+//   3. poll POST /auth/device/token { device_code } until it returns the signed
+//      JWT (once). The device_code travels only in a request body; it is never
+//      put in a URL, a log line, or a response to a client.
 //   4. write the JWT to ~/.cloudgrid/credentials in the CLI's format, so the CLI
 //      and the MCP share one identity.
+//
+// An API without /auth/device/start (404) gets the previous flow: a UUID the
+// client picks, polled with GET /auth/status?code=<code>.
 //
 // No new identity provider, no localhost callback, no CLI dependency.
 
@@ -99,9 +104,20 @@ export async function checkApiConnectivity() {
 // A 404 means the session for this code does not exist yet — the user has not
 // opened the sign-in URL — so it is reported as 'not_started', not an error.
 export async function pollStatusOnce(code) {
-  let res;
+  const res = await apiFetch(`${API_BASE}/auth/status?code=${encodeURIComponent(code)}`);
+  if (res.status === 404) {
+    return { status: "not_started" };
+  }
+  if (!res.ok) {
+    throw new Error(`Sign-in status check failed: HTTP ${res.status}`);
+  }
+  return res.json();
+}
+
+// fetch() that turns a network failure into guidance (TLS inspection, proxy).
+async function apiFetch(url, init) {
   try {
-    res = await fetch(`${API_BASE}/auth/status?code=${encodeURIComponent(code)}`);
+    return await fetch(url, init);
   } catch (err) {
     if (isCertError(err)) throwCertError();
     const cause = err?.cause?.code || err?.cause?.message || err?.cause || err.message;
@@ -111,13 +127,87 @@ export async function pollStatusOnce(code) {
         `${CONNECTED_MCP_HOST}/mcp.`,
     );
   }
+}
+
+// Start a sign-in. Returns a handle the caller keeps on its own side:
+//
+//   { flow: "device", userCode, deviceCode, intervalMs }  server-issued codes
+//   { flow: "legacy", userCode }                          the API has no device start
+//
+// `userCode` is the only value that goes in the login link (buildLoginUrl).
+// `deviceCode` stays with the caller and is sent only in the token request body.
+// deviceCode is a non-enumerable property, so spreading, logging or serialising
+// the handle does not carry it.
+export async function startLogin({ source = "mcp" } = {}) {
+  const res = await apiFetch(`${API_BASE}/auth/device/start`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({ source }),
+  });
   if (res.status === 404) {
-    return { status: "not_started" };
+    // An API that predates server-issued device codes.
+    console.error("[auth] device sign-in is not available on this API; using the code-status sign-in");
+    return { flow: "legacy", userCode: newLoginCode() };
   }
+  if (!res.ok) {
+    throw new Error(`Could not start sign-in: HTTP ${res.status}`);
+  }
+  let body;
+  try {
+    body = await res.json();
+  } catch {
+    throw new Error("Could not start sign-in: the response was not JSON");
+  }
+  const deviceCode = typeof body?.device_code === "string" ? body.device_code : "";
+  const userCode = typeof body?.user_code === "string" ? body.user_code : "";
+  if (!deviceCode || !userCode) {
+    throw new Error("Could not start sign-in: the response is missing its codes");
+  }
+  const interval = Number(body.interval);
+  const intervalMs = Number.isFinite(interval) && interval > 0 ? Math.min(interval, 30) * 1000 : 2000;
+  return deviceHandle({ userCode, deviceCode, intervalMs });
+}
+
+function deviceHandle({ userCode, deviceCode, intervalMs }) {
+  const handle = { flow: "device", userCode, intervalMs };
+  // Non-enumerable: not copied by spread, Object.keys or JSON.stringify.
+  Object.defineProperty(handle, "deviceCode", { value: deviceCode, enumerable: false });
+  return handle;
+}
+
+// One token poll for a server-issued sign-in. Returns
+// { status: 'pending' | 'authenticated' | 'expired' | 'invalid', jwt? }.
+export async function pollDeviceTokenOnce(deviceCode) {
+  const res = await apiFetch(`${API_BASE}/auth/device/token`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({ device_code: deviceCode }),
+  });
+  if (res.status === 410) return { status: "expired" };
+  if (res.status === 400) return { status: "invalid" };
+  // RFC 8628 §3.5 slow_down: wait and poll again.
+  if (res.status === 429) return { status: "pending" };
   if (!res.ok) {
     throw new Error(`Sign-in status check failed: HTTP ${res.status}`);
   }
-  return res.json();
+  let body;
+  try {
+    body = await res.json();
+  } catch {
+    throw new Error("Sign-in status check failed: the response was not JSON");
+  }
+  if (body?.status === "authenticated" && typeof body.jwt === "string" && body.jwt) {
+    return { status: "authenticated", jwt: body.jwt };
+  }
+  if (body?.status === "expired") return { status: "expired" };
+  if (body?.status === "invalid") return { status: "invalid" };
+  return { status: "pending" };
+}
+
+// One poll for a handle from startLogin, whichever flow it uses.
+export async function pollLoginOnce(handle) {
+  if (handle?.flow === "device") return pollDeviceTokenOnce(handle.deviceCode);
+  return pollStatusOnce(handle.userCode);
 }
 
 // Read the stored credentials, or null if absent/unreadable/expired. Same file

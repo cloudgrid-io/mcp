@@ -7,6 +7,7 @@
 
 import { spawn } from "node:child_process";
 import { setTimeout as sleep } from "node:timers/promises";
+import { startDeviceStartStub } from "./helpers/device-start-stub.mjs";
 
 const ANON_PORT = 8840;
 const AUTH_PORT = 8841;
@@ -43,13 +44,17 @@ async function waitForHealth(base) {
   return false;
 }
 
+// The interstitial starts a sign-in; a loopback stub answers it.
+const stubApi = await startDeviceStartStub();
+const API_ENV = { CLOUDGRID_API_URL: stubApi.url, CLOUDGRID_PUBLIC_API_URL: stubApi.url, NO_PROXY: "localhost,127.0.0.1", no_proxy: "localhost,127.0.0.1" };
+
 const anon = spawn("node", ["src/web.js"], {
-  env: { ...process.env, PORT: String(ANON_PORT), MCP_PUBLIC_URL: ANON_BASE },
+  env: { ...process.env, ...API_ENV, PORT: String(ANON_PORT), MCP_PUBLIC_URL: ANON_BASE },
   stdio: ["ignore", "ignore", "inherit"],
 });
 
 const auth = spawn("node", ["src/web.js"], {
-  env: { ...process.env, PORT: String(AUTH_PORT), MCP_PUBLIC_URL: AUTH_BASE, MCP_REQUIRE_AUTH: "1" },
+  env: { ...process.env, ...API_ENV, PORT: String(AUTH_PORT), MCP_PUBLIC_URL: AUTH_BASE, MCP_REQUIRE_AUTH: "1" },
   stdio: ["ignore", "ignore", "inherit"],
 });
 
@@ -159,6 +164,7 @@ try {
 } finally {
   anon.kill();
   auth.kill();
+  await stubApi.close();
 }
 
 console.log(failures === 0 ? "\nAll index/favicon checks passed." : `\n${failures} check(s) failed.`);

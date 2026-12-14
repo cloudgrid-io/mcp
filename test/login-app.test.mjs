@@ -10,6 +10,7 @@
 // Run: node test/login-app.test.mjs
 
 import { registerTools } from "../src/tools.js";
+import { deviceStartBody } from "./helpers/device-start-stub.mjs";
 
 let failures = 0;
 function check(label, cond) {
@@ -19,10 +20,13 @@ function check(label, cond) {
 
 const GRID_LOGIN_APP_URI = "ui://grid-login/mcp-app.html";
 
-// checkApiConnectivity() does a live fetch; the handler swallows a non-cert
-// failure and proceeds to build the URL. Stub fetch so the test is fully offline
-// and deterministic.
-globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({}) });
+// checkApiConnectivity() and the sign-in start do a live fetch. Stub fetch so
+// the test is fully offline and deterministic.
+globalThis.fetch = async (url) => ({
+  ok: true,
+  status: 200,
+  json: async () => (String(url).endsWith("/auth/device/start") ? deviceStartBody() : {}),
+});
 
 function inspect(edition) {
   const configs = {};

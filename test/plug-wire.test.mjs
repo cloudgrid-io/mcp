@@ -37,7 +37,7 @@ function urlHostsIn(text) {
 function makeCtx({ token = null, edition = "web" } = {}) {
   return {
     edition,
-    state: { pendingLoginCode: null, lastDrop: null },
+    state: { pendingLogin: null, lastDrop: null },
     canOpenBrowser: false,
     getToken: async () => token,
     getActiveGrid: async () => null,

@@ -54,7 +54,7 @@ const JWT = `${b64({ alg: "none" })}.${b64({ sub: "u_42", email: "alice@example.
 function makeCtx({ edition } = {}) {
   return {
     edition,
-    state: { pendingLoginCode: null, lastDrop: null, client: { name: "test-client", version: "1" } },
+    state: { pendingLogin: null, lastDrop: null, client: { name: "test-client", version: "1" } },
     canOpenBrowser: false,
     getToken: async () => JWT,
     getActiveGrid: async () => "g1",
