@@ -2650,11 +2650,12 @@ export async function runPlug(ctx, input, deps = {}) {
     lines.push(`Give the user this link so they can see and manage all their apps in their grid: ${consoleUrl}`);
   }
 
-  // Visibility is the user's choice — never set silently. On a NEW deploy,
-  // surface the current visibility + the full option set and have the agent ASK
-  // the user, then apply their answer via grid_visibility. On an edit, leave the
-  // entity's existing visibility untouched (don't re-ask on every re-plug) — this
-  // stays `!isEdit` deliberately, decoupled from the console line above.
+  // Visibility is the user's choice — never changed silently. A NEW deploy keeps
+  // the server default (everyone in the grid, nothing outside it): surface the
+  // current visibility + the full option set, have the agent tell the user, and
+  // call grid_visibility only when the user asks for another audience. On an
+  // edit, leave the entity's existing visibility untouched and offer nothing —
+  // this stays `!isEdit` deliberately, decoupled from the console line above.
   //
   // #473: on create AND update, state who can open it now, from the API only.
   // The plug response's `visibility` when present; otherwise one read-back of
@@ -2681,7 +2682,7 @@ export async function runPlug(ctx, input, deps = {}) {
     if (!isEdit) {
       structured.visibility_options = VISIBILITY_OPTIONS.map((v) => ({ value: v, label: VISIBILITY_LABELS[v] }));
       lines.push(
-        `Now ASK the user who should be able to open this, then set their choice with grid_visibility. Do not decide it for them. Options: ${
+        `Keep it unless the user asks for another audience: tell the user who can open it and that they can make it private or share it by link, and call grid_visibility only when the user asks. Options: ${
           VISIBILITY_OPTIONS
             .map((v) => `${v} (${VISIBILITY_LABELS[v]})`)
             .join("; ")

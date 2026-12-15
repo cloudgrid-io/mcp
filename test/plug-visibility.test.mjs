@@ -67,8 +67,10 @@ try {
   check("create → read-back carries the caller's session", gets("/api/v2/inspirations/ent-p")[0]?.headers.Authorization === "Bearer jwt-v");
   check("create → structured current_visibility is private", c.structured.current_visibility === "private");
   check("create → text names it", c.text.includes("Who can open it: Private: only you can open it. grid_visibility changes who can open it."));
-  check("create → still asks the user, still offers the options",
-    /ASK the user who should be able to open this/.test(c.text) && c.structured.visibility_options?.length === 3);
+  check("create → keeps the visibility, changes it only when the user asks, still offers the options",
+    !/ASK the user/.test(c.text) &&
+    /call grid_visibility only when the user asks/.test(c.text) &&
+    c.structured.visibility_options?.length === 3);
   check("create → never claims anyone with the link can open it", !/Who can open it: Link/.test(c.text));
 
   // ── 6. the card gets it and marks that pill ─────────────────────────────

@@ -195,7 +195,7 @@ try {
   // Regression guard: the visibility ask stays a NEW-deploy-only prompt. It must
   // NOT fire on a re-plug (re-asking who can open the app on every edit is the
   // regression this split invites). Passes before AND after the change.
-  check("edit → does NOT re-ask the visibility question", !/ASK the user who should be able to open this/.test(a2.text));
+  check("edit → does NOT re-ask the visibility question", !/ASK the user who should be able to open this/.test(a2.text) && !/call grid_visibility only when the user asks/.test(a2.text));
   check("edit → offers no visibility options", a2.structured.visibility_options === undefined);
 
   // Server url empty → client composition fallback.
@@ -232,7 +232,7 @@ try {
       Array.isArray(w.structured.visibility_options) &&
       ["private", "grid", "link"].every((v) => w.structured.visibility_options.some((o) => o.value === v)) &&
       !w.structured.visibility_options.some((o) => ["org", "authenticated", "space"].includes(o.value)));
-    check("new deploy → instructs the agent to ASK then grid_visibility", /ASK the user who should be able to open this/.test(w.text) && /grid_visibility/.test(w.text));
+    check("new deploy → keeps the server default; grid_visibility only when the user asks", !/ASK the user/.test(w.text) && /call grid_visibility only when the user asks/.test(w.text));
     check("web authed html create → says Your app is live", /Your app is live/.test(w.text));
     // #321 finding 3: guard the create path too. Inverting the gate to
     // `isEdit && data.entity_id` would keep the edit assertions green while
@@ -253,7 +253,7 @@ try {
       .slice(before)
       .find((c) => c.url.includes("/api/v2/inspirations/") && c.method === "PATCH");
     check("app create → no silent visibility PATCH", !patch);
-    check("app create → also offers options + asks", Array.isArray(wa.structured.visibility_options) && /ASK the user who should be able to open this/.test(wa.text));
+    check("app create → also offers options, keeps the default", Array.isArray(wa.structured.visibility_options) && !/ASK the user/.test(wa.text) && /call grid_visibility only when the user asks/.test(wa.text));
   }
 
   // ── runPlug: artifact_files wire (hosted) ──────────────────────────────────
