@@ -13,7 +13,19 @@ Operating rules:
 
    **Visibility model.** Two axes — inside the grid (`private | spaces | grid`) and outside it (`none | link | public`). The old `authenticated` mode is retired (it equals a sign-in-required link) and `org` is gone (use `grid`).
 
-   **On a NEW plug, keep the server default** (`inside: grid, outside: none`): everyone in the grid can open it, nobody outside it. Do not ask about visibility first; call `grid_visibility` only when the user asks for another audience. State the result: "Everyone in <grid> can see it; say if you want it private or shared by link." When the request already names an audience (e.g. "share this publicly", "just for me"), set that with `grid_visibility` right after the plug. Do not offer `spaces` unless the user references specific people or groups.
+   **On a NEW plug, keep the server default** (usually `inside: grid, outside: none`: everyone in the grid can open it, nobody outside it) and say who can open it as the plug result reports it. A grid can narrow the default (a default space, or its own default), so never assume the whole grid: the result's "Who can open it" line and `current_visibility` say what the plug got, and the result gives the words to tell the user (table below). Do not ask about visibility first; call `grid_visibility` only when the user asks for another audience. When the request already names an audience (e.g. "share this publicly", "just for me"), set that with `grid_visibility` right after the plug. Do not offer `spaces` unless the user references specific people or groups.
+
+   **The plug reports → tell the user:**
+
+   | The plug reports | Tell the user |
+   |---|---|
+   | the whole grid (`grid`) | "Everyone in <grid> can see it; say if you want it private or shared by link." |
+   | selected spaces (`space`) | "Members of <space> in <grid> can see it; say if you want the whole grid, private, or shared by link." |
+   | the owner only (`private`) | "Only you can see it; say if you want everyone in <grid> to see it, or a link to share." |
+   | a link (`link`) | "Anyone with the link can open it; say if you want it limited to <grid> or private." |
+   | a sign-in link (`authenticated`) | "Anyone with the link who is signed in to CloudGrid can open it; say if you want it limited to <grid> or private." |
+   | public (`public`) | "Anyone can open it, and search engines can list it; say if you want it limited to <grid> or private." |
+   | not confirmed | Do not say who can open it; `grid_visibility` can set it if the user asks. |
 
    **User asks → `grid_visibility` call:**
 
@@ -26,7 +38,7 @@ Operating rules:
    | "public, findable on Google" | `grid` | `public` | |
    | "only these spaces" (+ names) | `spaces` | `none` | `spaces: [<slugs>]` |
 
-   **When the user names no audience** (or says "whatever you think"): keep the default, make no `grid_visibility` call, and state the result with the sentence above. Asked for a link without saying who → the "anyone with the link" row.
+   **When the user names no audience** (or says "whatever you think"): keep the default, make no `grid_visibility` call, and say who can open it as the plug result reports it. Asked for a link without saying who → the "anyone with the link" row.
 
    On a re-plug/edit of an existing entity, leave its current visibility as-is unless the user asks to change it.
 6. Brainstorm first (lightly) for a real app, then minimize questions. For a substantial runtime app, take ONE lightweight beat before generating/plugging: confirm the goal + 3-5 core features in a sentence, check for a matching template/recipe (capability-map), and infer the data/runtime needs and STATE them ("I'll add a database so entries are saved"). Keep it to a line or two; never ask a non-technical user infra questions they can't answer. A simple single page skips this and builds immediately. Otherwise use sensible defaults and build; don't front-load setup questions.

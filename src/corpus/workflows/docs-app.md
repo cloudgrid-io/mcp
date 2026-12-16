@@ -5,7 +5,7 @@ needs: none
 deploy: static build
 editions: all
 capabilities_note: a built, multi-page static documentation site (Astro Starlight) — sidebar nav, client-side search, and llms.txt / llms-full.txt generated on every build. No infrastructure (no needs:). Because it BUILDS from multiple files, it deploys async; hosted plugs the files inline as artifact_files (the CLI is the more reliable route for a build with a lockfile), local plugs the folder. Served at the entity root via grid_plug.
-summary: Scaffold an Astro Starlight docs site from the docs-app template, fill in the content, build it, deploy the folder with grid_plug (async → poll to a live URL), then tell the user who can open it (everyone in the grid by default). llms.txt / llms-full.txt are generated automatically.
+summary: Scaffold an Astro Starlight docs site from the docs-app template, fill in the content, build it, deploy the folder with grid_plug (async → poll to a live URL), then tell the user who can open it as the plug result reports it (usually everyone in the grid). llms.txt / llms-full.txt are generated automatically.
 ---
 
 # Workflow: docs-app
@@ -110,11 +110,13 @@ build` for you and serves the `dist/` output — you do NOT need to build first.
 - Give the user the live docs URL — that is the deliverable.
 - Point out the agent-readable docs: `<url>/llms.txt` (index) and
   `<url>/llms-full.txt` (full content), generated automatically.
-- This is a NEW deploy, so it keeps the server default: everyone in the grid can
-  open it, nobody outside it. Tell the user so ("Everyone in <grid> can see it;
-  say if you want it private or shared by link.") and call `grid_visibility`
-  only when they ask for another audience (private / a space / anyone with the
-  link / anyone signed in).
+- This is a NEW deploy, so it keeps the grid's default, usually everyone in the
+  grid and nobody outside it (a grid with a default space narrows it to that
+  space). Say who can open it as the plug result reports it, in the words the
+  result gives (whole grid: "Everyone in <grid> can see it; say if you want it
+  private or shared by link."), and call `grid_visibility` only when they ask
+  for another audience (private / a space / anyone with the link / anyone
+  signed in).
 
 To iterate, edit the content and re-plug the SAME entity (`target_entity_id`) so
 it updates the same URL.
