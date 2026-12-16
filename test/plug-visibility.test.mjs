@@ -197,7 +197,7 @@ try {
   await tell({ visibility: "private" }, "Only you can see it; say if you want everyone in acme to see it, or a link to share.");
   await tell({ visibility: "link" }, "Anyone with the link can open it; say if you want it limited to acme or private.");
   await tell({ visibility: "public" }, "Anyone can open it, and search engines can list it; say if you want it limited to acme or private.");
-  await tell({ share_scope: "private", external_access: "link", require_signin: true }, "Anyone with the link who is signed in to CloudGrid can open it; say if you want it limited to acme or private.");
+  await tell({ share_scope: "private", external_access: "link", require_signin: true }, "Anyone with the link who is signed in to Cloudgrid can open it; say if you want it limited to acme or private.");
 
   reset({
     "/api/v2/plug": { status: 202, body: { ...APP, grid: undefined } },

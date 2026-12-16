@@ -1969,7 +1969,7 @@ export function newPlugUserSentence({ key, spaces }, grid) {
     case "link":
       return `Anyone with the link can open it; say if you want it limited to ${g} or private.`;
     case "authenticated":
-      return `Anyone with the link who is signed in to CloudGrid can open it; say if you want it limited to ${g} or private.`;
+      return `Anyone with the link who is signed in to Cloudgrid can open it; say if you want it limited to ${g} or private.`;
     case "public":
       return `Anyone can open it, and search engines can list it; say if you want it limited to ${g} or private.`;
     default:

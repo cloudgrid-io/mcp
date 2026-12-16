@@ -23,7 +23,7 @@ Operating rules:
    | selected spaces (`space`) | "Members of <space> in <grid> can see it; say if you want the whole grid, private, or shared by link." |
    | the owner only (`private`) | "Only you can see it; say if you want everyone in <grid> to see it, or a link to share." |
    | a link (`link`) | "Anyone with the link can open it; say if you want it limited to <grid> or private." |
-   | a sign-in link (`authenticated`) | "Anyone with the link who is signed in to CloudGrid can open it; say if you want it limited to <grid> or private." |
+   | a sign-in link (`authenticated`) | "Anyone with the link who is signed in to Cloudgrid can open it; say if you want it limited to <grid> or private." |
    | public (`public`) | "Anyone can open it, and search engines can list it; say if you want it limited to <grid> or private." |
    | not confirmed | Do not say who can open it; `grid_visibility` can set it if the user asks. |
 
