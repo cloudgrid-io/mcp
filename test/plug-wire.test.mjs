@@ -58,11 +58,14 @@ const realFetch = globalThis.fetch;
 // runtime card). These queue-driven cases do not model it: answer those reads
 // 404 (kind unknown, the re-plug goes ahead as before) without taking a queued
 // reply.
+// Per-test read-back replies keyed by URL fragment; every other read is a 404.
+let readBacks = {};
 const isKindRead = (url, opts) => (opts.method || "GET") === "GET" && /\/api\/v2\/(inspirations\/[^/?]+|runtimes\/[^/?]+\/card)$/.test(String(url));
 globalThis.fetch = async (url, opts = {}) => {
   const form = opts.body instanceof FormData ? opts.body : null;
   calls.push({ url: String(url), headers: opts.headers || {}, form, method: opts.method });
-  const next = isKindRead(url, opts) ? { status: 404, body: {} } : replies.shift() ?? { status: 200, body: {} };
+  const readBack = isKindRead(url, opts) ? Object.entries(readBacks).find(([k]) => String(url).includes(k))?.[1] : null;
+  const next = readBack ?? (isKindRead(url, opts) ? { status: 404, body: {} } : replies.shift() ?? { status: 200, body: {} });
   return new Response(JSON.stringify(next.body), {
     status: next.status,
     headers: { "content-type": "application/json", ...(next.headers || {}) },
@@ -195,7 +198,7 @@ try {
   // Regression guard: the visibility ask stays a NEW-deploy-only prompt. It must
   // NOT fire on a re-plug (re-asking who can open the app on every edit is the
   // regression this split invites). Passes before AND after the change.
-  check("edit → does NOT re-ask the visibility question", !/ASK the user who should be able to open this/.test(a2.text));
+  check("edit → does NOT re-ask the visibility question", !/ASK the user who should be able to open this/.test(a2.text) && !/call grid_visibility only when the user asks/.test(a2.text));
   check("edit → offers no visibility options", a2.structured.visibility_options === undefined);
 
   // Server url empty → client composition fallback.
@@ -215,7 +218,11 @@ try {
     replies = [
       { status: 201, body: { entity_id: "ent-w", slug: "sw", grid: "acme", url: "https://acme.cloudgrid.io/sw", status: "live", visibility: "org" } },
     ];
+    // A legacy org/grid in the plug response could be a default space, so it
+    // is read back; the read-back's axes say the whole grid.
+    readBacks = { "/api/v2/inspirations/ent-w": { status: 200, body: { visibility: "grid", share_scope: "grid", external_access: "none" } } };
     const w = await runPlug(webAuthed, { html: "<h1>hosted share</h1>" });
+    readBacks = {};
     const plugPost = calls
       .slice(before)
       .find((c) => c.url.endsWith("/api/v2/plug") && c.method === "POST");
@@ -224,7 +231,11 @@ try {
       .find((c) => c.url.includes("/api/v2/inspirations/") && c.method === "PATCH");
     check("web authed html create posts to /plug with Authorization", Boolean(plugPost) && plugPost.headers.Authorization === "Bearer jwt-web");
     check("new deploy → visibility is NOT set silently (no PATCH)", !patch);
-    check("new deploy → reports the server's current visibility (legacy org folds to grid)", w.structured.current_visibility === "grid" && /Who can open it: Grid: everyone in your grid can open it\./.test(w.text));
+    check("new deploy → reports the server's current visibility (legacy org is read back, folds to grid)",
+      w.structured.current_visibility === "grid" && /Who can open it: Grid: everyone in your grid can open it\./.test(w.text) &&
+      calls.slice(before).some((c) => c.url.includes("/api/v2/inspirations/ent-w") && (c.method ?? "GET") === "GET"));
+    check("new deploy → the user hears the reported audience in the whole-grid words",
+      w.text.includes('Tell the user, in these words: "Everyone in acme can see it; say if you want it private or shared by link."'));
     // Two-axis model: the offered set is the three current modes (private, grid,
     // link) — retired values (org, authenticated, space-as-mode) are display-only
     // and must NOT be offered as choices.
@@ -232,7 +243,7 @@ try {
       Array.isArray(w.structured.visibility_options) &&
       ["private", "grid", "link"].every((v) => w.structured.visibility_options.some((o) => o.value === v)) &&
       !w.structured.visibility_options.some((o) => ["org", "authenticated", "space"].includes(o.value)));
-    check("new deploy → instructs the agent to ASK then grid_visibility", /ASK the user who should be able to open this/.test(w.text) && /grid_visibility/.test(w.text));
+    check("new deploy → keeps the server default; grid_visibility only when the user asks", !/ASK the user/.test(w.text) && /call grid_visibility only when the user asks/.test(w.text));
     check("web authed html create → says Your app is live", /Your app is live/.test(w.text));
     // #321 finding 3: guard the create path too. Inverting the gate to
     // `isEdit && data.entity_id` would keep the edit assertions green while
@@ -253,7 +264,7 @@ try {
       .slice(before)
       .find((c) => c.url.includes("/api/v2/inspirations/") && c.method === "PATCH");
     check("app create → no silent visibility PATCH", !patch);
-    check("app create → also offers options + asks", Array.isArray(wa.structured.visibility_options) && /ASK the user who should be able to open this/.test(wa.text));
+    check("app create → also offers options, keeps the default", Array.isArray(wa.structured.visibility_options) && !/ASK the user/.test(wa.text) && /call grid_visibility only when the user asks/.test(wa.text));
   }
 
   // ── runPlug: artifact_files wire (hosted) ──────────────────────────────────

@@ -1860,6 +1860,11 @@ export async function plugViaCliFallback(ctx, artifacts, deps = {}) {
 // platform defaults decide it), so when the plug response carries no
 // `visibility` the entity is read back once. Anything unreadable stays
 // unconfirmed, and the result says so.
+//
+// The plug response carries only the legacy enum, and a legacy `grid` (or
+// `org`) is the same for the whole grid and for a grid whose default space
+// narrows a new creation to that space. So a legacy `grid` without the two
+// axes is read back too: the read-back carries the axes and the space list.
 
 // One sentence per stored value, keyed like VISIBILITY_LABELS.
 export const VISIBILITY_SENTENCES = {
@@ -1903,13 +1908,88 @@ export function visibilityKeyFromRead(d) {
 }
 
 /**
+ * The spaces a `space` visibility names, for the result text: the space names
+ * when the read carries them (the runtime card's `spaces`), else the stored
+ * slugs (`visibility_spaces`), never the whole-grid `everyone` sentinel.
+ * Returns null when the read names none.
+ */
+export function visibilitySpacesFromRead(d) {
+  if (!d || typeof d !== "object") return null;
+  const named = Array.isArray(d.spaces)
+    ? d.spaces.map((s) => (s && typeof s.name === "string" && s.name.trim() ? s.name.trim() : null)).filter(Boolean)
+    : [];
+  if (named.length) return named;
+  const slugs = Array.isArray(d.visibility_spaces)
+    ? d.visibility_spaces.filter((s) => typeof s === "string" && s && s !== "everyone")
+    : [];
+  return slugs.length ? slugs : null;
+}
+
+// A legacy `grid`/`org` with no axes cannot tell the whole grid from a
+// default space; only the read-back can.
+function isAmbiguousGridRead(d) {
+  if (!d || typeof d !== "object") return false;
+  if (typeof d.share_scope === "string" && typeof d.external_access === "string") return false;
+  return d.visibility === "grid" || d.visibility === "org";
+}
+
+/** One visibility read → { key, spaces } (spaces only for `space`), or null. */
+function visibilityDetailFromRead(d) {
+  const key = visibilityKeyFromRead(d);
+  if (!key) return null;
+  const spaces = key === "space" ? visibilitySpacesFromRead(d) : null;
+  return spaces ? { key, spaces } : { key };
+}
+
+const joinNames = (names) =>
+  names.length <= 1 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+
+/** The "Who can open it" sentence, naming the spaces when they are known. */
+export function visibilitySentence({ key, spaces }) {
+  if (key === "space" && spaces?.length) {
+    return `Selected spaces (${spaces.join(", ")}): members of these spaces in your grid can open it.`;
+  }
+  return VISIBILITY_SENTENCES[key];
+}
+
+/**
+ * What the agent tells the user after a NEW plug, for the visibility the API
+ * reported: the audience it has now, and what they can ask for instead.
+ * `grid` is the grid's slug when known.
+ */
+export function newPlugUserSentence({ key, spaces }, grid) {
+  const g = grid || "your grid";
+  switch (key) {
+    case "grid":
+      return `Everyone in ${g} can see it; say if you want it private or shared by link.`;
+    case "space":
+      return `Members of ${spaces?.length ? joinNames(spaces) : "the selected spaces"} in ${g} can see it; say if you want the whole grid, private, or shared by link.`;
+    case "private":
+      return `Only you can see it; say if you want everyone in ${g} to see it, or a link to share.`;
+    case "link":
+      return `Anyone with the link can open it; say if you want it limited to ${g} or private.`;
+    case "authenticated":
+      return `Anyone with the link who is signed in to Cloudgrid can open it; say if you want it limited to ${g} or private.`;
+    case "public":
+      return `Anyone can open it, and search engines can list it; say if you want it limited to ${g} or private.`;
+    default:
+      return null;
+  }
+}
+
+/**
  * Read an entity's current visibility back from the API: the inspiration read
  * (GET /api/v2/inspirations/:id) for a page, the runtime card
  * (GET /api/v2/runtimes/:id/card) for an app or agent. Unknown kind tries the
  * inspiration read first. Best effort: any failure returns null (unconfirmed),
  * never an error, so a read hiccup cannot fail a plug that already succeeded.
  */
-export async function readCurrentVisibility({ entityId, kind, headers, fetchImpl = fetch }) {
+export async function readCurrentVisibility(args) {
+  return (await readCurrentVisibilityDetail(args))?.key ?? null;
+}
+
+/** As readCurrentVisibility, with the named spaces: { key, spaces? } or null. */
+export async function readCurrentVisibilityDetail({ entityId, kind, headers, fetchImpl = fetch }) {
   if (!entityId) return null;
   const id = encodeURIComponent(entityId);
   const inspiration = `${API_BASE}/api/v2/inspirations/${id}`;
@@ -1919,8 +1999,8 @@ export async function readCurrentVisibility({ entityId, kind, headers, fetchImpl
     try {
       const res = await fetchImpl(u, { headers, signal: AbortSignal.timeout(5000) });
       if (!res.ok) continue;
-      const key = visibilityKeyFromRead(await res.json());
-      if (key) return key;
+      const detail = visibilityDetailFromRead(await res.json());
+      if (detail) return detail;
     } catch {
       /* unconfirmed */
     }
@@ -2650,11 +2730,14 @@ export async function runPlug(ctx, input, deps = {}) {
     lines.push(`Give the user this link so they can see and manage all their apps in their grid: ${consoleUrl}`);
   }
 
-  // Visibility is the user's choice — never set silently. On a NEW deploy,
-  // surface the current visibility + the full option set and have the agent ASK
-  // the user, then apply their answer via grid_visibility. On an edit, leave the
-  // entity's existing visibility untouched (don't re-ask on every re-plug) — this
-  // stays `!isEdit` deliberately, decoupled from the console line above.
+  // Visibility is the user's choice — never changed silently. A NEW deploy keeps
+  // the grid's default (usually everyone in the grid, nothing outside it; a
+  // default space or a grid default can narrow it): surface the current
+  // visibility + the full option set, give the agent the words for the audience
+  // the API reported, and call grid_visibility only when the user asks for
+  // another audience. On an edit, leave the entity's existing visibility
+  // untouched and offer nothing — this stays `!isEdit` deliberately, decoupled
+  // from the console line above.
   //
   // #473: on create AND update, state who can open it now, from the API only.
   // The plug response's `visibility` when present; otherwise one read-back of
@@ -2662,17 +2745,19 @@ export async function runPlug(ctx, input, deps = {}) {
   // agent never fills the gap with a guess.
   // The read-back uses the caller's own session.
   if (data.entity_id) {
-    const current =
-      visibilityKeyFromRead(data) ??
-      (await readCurrentVisibility({
+    const detail =
+      (isAmbiguousGridRead(data) ? null : visibilityDetailFromRead(data)) ??
+      (await readCurrentVisibilityDetail({
         entityId: data.entity_id,
         kind: data.detection?.kind ?? data.kind ?? null,
         headers,
         fetchImpl,
       }));
+    const current = detail?.key ?? null;
     if (current) {
       structured.current_visibility = current;
-      lines.push(`Who can open it: ${VISIBILITY_SENTENCES[current]} grid_visibility changes who can open it.`);
+      if (detail.spaces) structured.current_visibility_spaces = detail.spaces;
+      lines.push(`Who can open it: ${visibilitySentence(detail)} grid_visibility changes who can open it.`);
     } else {
       lines.push(
         "Who can open it: not confirmed. The API did not report this page's visibility. Do not tell the user who can open it; grid_visibility sets it.",
@@ -2680,8 +2765,11 @@ export async function runPlug(ctx, input, deps = {}) {
     }
     if (!isEdit) {
       structured.visibility_options = VISIBILITY_OPTIONS.map((v) => ({ value: v, label: VISIBILITY_LABELS[v] }));
+      const tellUser = current ? newPlugUserSentence(detail, data.grid ?? grid ?? null) : null;
       lines.push(
-        `Now ASK the user who should be able to open this, then set their choice with grid_visibility. Do not decide it for them. Options: ${
+        `Keep it unless the user asks for another audience; call grid_visibility only when the user asks. ${
+          tellUser ? `Tell the user, in these words: "${tellUser}"` : "Do not say who can open it."
+        } Options: ${
           VISIBILITY_OPTIONS
             .map((v) => `${v} (${VISIBILITY_LABELS[v]})`)
             .join("; ")
