@@ -937,6 +937,28 @@
             "type": "object"
           },
           "type": "array"
+        },
+        "warnings": {
+          "description": "Warnings the platform returned about a plug that went through. Present only when there are any; the text has one 'Warning:' line each.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "description": "Warning code. New codes can appear.",
+                "type": "string"
+              },
+              "message": {
+                "description": "The warning, in the platform's words.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "type": "object"
+          },
+          "type": "array"
         }
       },
       "type": "object"
@@ -1546,6 +1568,28 @@
             "required": [
               "value",
               "label"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "warnings": {
+          "description": "Warnings the platform returned about a plug that went through. Present only when there are any; the text has one 'Warning:' line each.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "description": "Warning code. New codes can appear.",
+                "type": "string"
+              },
+              "message": {
+                "description": "The warning, in the platform's words.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "message"
             ],
             "type": "object"
           },

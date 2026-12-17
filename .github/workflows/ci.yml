@@ -66,6 +66,11 @@ jobs:
       # result - undeclared picker/fallback keys throw -32602. Real Client<->Server
       # round-trip.
       - run: npm run test:plug-output-schema
+      # Offline plug-warnings test: grid_plug returns the server's plug warnings in
+      # the structured result and as "Warning:" text lines, on a page create, an
+      # in-place re-plug and a runtime build in flight; validated against the
+      # registered outputSchema.
+      - run: npm run test:plug-warnings
       # Zip deploys: extraction guards, static-app wrapper, CLI leg, html+zip combo.
       - run: npm run test:zip-deploy
       # Create-path hard gates: no-auth create -> needs_auth; authed multi-grid

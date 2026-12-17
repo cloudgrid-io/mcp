@@ -1519,6 +1519,7 @@ async function plugZipProjectViaCli(ctx, { projectDir, name }, input, deps = {})
   return {
     text:
       `Live: ${url}\n` +
+      cliWarningLines(stdout).map((line) => `${line}\n`).join("") +
       "(Deployed from the zip archive as a static app via the bundled CloudGrid CLI.)",
     structured: { url, status: "created", via: "zip-cli" },
   };
@@ -1793,6 +1794,33 @@ export function archiveCorruptionSignature(text) {
 // canonical https://…cloudgrid.io URL somewhere in stdout (labelled "Outlet"
 // / "Live" / bare); take the last cloudgrid.io URL it emits — the final line is
 // the deployed URL, not an intermediate build/log link.
+// Plug warnings. POST /api/v2/plug may answer with `warnings: [{ code, message }]`:
+// things the user should know about a plug that went through (for example, a page
+// that is live while its preview image is still catching up). Keep only well-formed
+// entries, so a malformed one never reaches the result; unknown codes are kept, since
+// the message is the server's and says what it means. Returns [] when there are none.
+export function readPlugWarnings(body) {
+  const raw = body?.warnings;
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (const item of raw) {
+    if (item && typeof item === "object" && typeof item.code === "string" && typeof item.message === "string") {
+      out.push({ code: item.code, message: item.message });
+    }
+  }
+  return out;
+}
+
+// The CloudGrid CLI prints each plug warning as its own line, "Warning: <message>".
+// The two plugs that run through the CLI see only its printed output, not the API
+// body, so they carry those lines into the text as they are. Only whole lines that
+// start with "Warning: " count; there is no code to put in the structured result.
+export function cliWarningLines(stdout) {
+  return String(stdout || "")
+    .split(/\r?\n/)
+    .filter((line) => line.startsWith("Warning: "));
+}
+
 export function parseCliPlugUrl(stdout) {
   const matches = String(stdout || "").match(/https?:\/\/[^\s'"<>)\]]*cloudgrid\.io[^\s'"<>)\]]*/g);
   if (!matches || matches.length === 0) return null;
@@ -1835,6 +1863,7 @@ export async function plugViaCliFallback(ctx, artifacts, deps = {}) {
     return {
       text:
         `Live: ${url}\n` +
+        cliWarningLines(stdout).map((line) => `${line}\n`).join("") +
         "(Recovered via the bundled CloudGrid CLI — the signed-in plug API hit a known platform issue, so the CLI published this instead.)",
       structured: { url, status: "created", via: "cli-fallback" },
     };
@@ -2589,6 +2618,7 @@ export async function runPlug(ctx, input, deps = {}) {
     // building wording below — the do-not-claim-live path.
   }
 
+  const warnings = readPlugWarnings(data);
   const structured = {
     ...(data.entity_id ? { entity_id: data.entity_id } : {}),
     ...(data.slug ? { slug: data.slug } : {}),
@@ -2597,6 +2627,8 @@ export async function runPlug(ctx, input, deps = {}) {
     ...(data.poll_url ? { poll_url: data.poll_url } : {}),
     status: data.status ?? (isEdit ? "updated" : "created"),
     source: hasPath ? "path" : hasHtml && !hasArtifacts ? "html" : "artifact_files",
+    // The server's warnings, as the CloudGrid CLI shows them: only when there are any.
+    ...(warnings.length > 0 ? { warnings } : {}),
   };
 
   // Accurate status (issue #48): a runtime create/edit is an ASYNC build — the
@@ -2698,6 +2730,9 @@ export async function runPlug(ctx, input, deps = {}) {
   } else {
     lines.push(`Live: ${url}`);
   }
+  // The server's warnings, one line each, right after the status: the plug went
+  // through, and these say what the user should still know. Same words as the CLI.
+  for (const w of warnings) lines.push(`Warning: ${w.message}`);
   // Suggestion 3: always disclose the transport; Suggestion 1: steer multi-file
   // inline deploys to the CLI's disk-based plug.
   lines.push(sourceLine);
