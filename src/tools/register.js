@@ -529,6 +529,10 @@ export function registerTools(server, ctx) {
           value: z.string().describe("Visibility value."),
           label: z.string().describe("Human-readable label."),
         })).optional().describe("New deploy: the visibility levels this app can be set to."),
+        warnings: z.array(z.object({
+          code: z.string().describe("Warning code. New codes can appear."),
+          message: z.string().describe("The warning, in the platform's words."),
+        })).optional().describe("Warnings the platform returned about a plug that went through. Present only when there are any; the text has one 'Warning:' line each."),
         // grid_plug has ONE outputSchema but THREE response modes; the SDK renders
         // this schema with additionalProperties:false and the client rejects any
         // undeclared key (MCP -32602). Declare the two non-deploy-result modes so
