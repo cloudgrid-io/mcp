@@ -90,6 +90,31 @@ for (const [i, block] of codeBlocks.entries()) {
     !(activeNeeds && activeRequires));
 }
 
+// ── 3b. The agent: block is documented as accepted but not enforced ─────────
+// The platform accepts cloudgrid.yaml's agent: block but enforces none of its
+// fields (grid plug warns). The doc must not present them as working: it says
+// so, names the budget/schedule/memory fields, points at what does work, and no
+// yaml example puts an active schedule/budget/memory under agent:.
+// Prose may sit in a blockquote: read it with the "> " line prefixes folded.
+const prose = doc.replace(/\n>[ \t]?/g, "\n").replace(/\s+/g, " ");
+check("doc says the agent: block is not enforced",
+  /`agent:` block is not enforced/.test(prose));
+check("doc names the unenforced agent: fields (schedule, memory, budget)",
+  /a `schedule:` under `agent:` runs nothing/.test(prose) &&
+  /`memory:` creates no collection/.test(prose) &&
+  /`budget:` caps no AI tokens/.test(prose));
+check("doc points at what works: type: cron, needs: database, the grid AI limit",
+  /`type: cron` and a `schedule:`/.test(prose) &&
+  /needs: \{ database: true \}/.test(prose) &&
+  /Grid settings → Usage/.test(prose));
+check("doc fields table marks agent as not enforced",
+  /^\| `agent` \|.*not enforced/m.test(doc));
+for (const [i, block] of codeBlocks.entries()) {
+  const agent = block.match(/^agent:.*\n((?:[ \t]+.*\n?)*)/m);
+  check(`doc yaml block #${i + 1} has no schedule/budget/memory under agent:`,
+    !agent || !/^\s+(schedule|budget|memory):/m.test(agent[1]));
+}
+
 // ── 4. Header cites the canonical source + cross-links capability-map ────────
 check("doc header cites the canonical cloudgrid-yaml-reference.md",
   /cloudgrid-yaml-reference\.md/.test(doc));
