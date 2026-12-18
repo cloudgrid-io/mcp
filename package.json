@@ -53,6 +53,7 @@
     "test:index-favicon": "node test/index-favicon.test.mjs",
     "test:openai-challenge": "node test/openai-challenge.test.mjs",
     "test:auth": "node test/auth.test.mjs",
+    "test:device-sign-in": "node --test test/device-sign-in.test.mjs",
     "test:tools-list-contract": "node test/tools-list-contract.test.mjs",
     "test:tool-description-length": "node test/tool-description-length.test.mjs",
     "test:tool-description-neutral": "node test/tool-description-neutral.test.mjs",

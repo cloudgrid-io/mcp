@@ -108,7 +108,7 @@ function makeServer() {
 }
 const ctx = {
   edition: "web",
-  state: { pendingLoginCode: null, lastDrop: null },
+  state: { pendingLogin: null, lastDrop: null },
   canOpenBrowser: false,
   getToken: async () => null,
   getActiveGrid: async () => null,

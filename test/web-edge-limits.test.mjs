@@ -321,6 +321,7 @@ describe("web edition: rate limits", () => {
       MCP_RATE_OAUTH_REGISTER: "2",
       MCP_RATE_OAUTH_AUTHORIZE: "2",
       MCP_RATE_OAUTH_TOKEN: "2",
+      MCP_RATE_OAUTH_POLL: "4",
       MCP_RATE_MCP_INITIALIZE: "2",
     });
     h2 = await startWeb({ MCP_SESSION_SECRET: "edge-test", MCP_RATE_MCP: "3", MCP_RATE_MCP_INITIALIZE: "0" });
@@ -349,12 +350,17 @@ describe("web edition: rate limits", () => {
     assert.equal((await register("198.51.100.2")).status, 201);
   });
 
-  test("/oauth/authorize and /oauth/token are limited; /oauth/authorize/poll is not", async () => {
+  test("/oauth/authorize, /oauth/token and /oauth/authorize/poll are limited, poll on its own budget", async () => {
     const ip = "198.51.100.3";
     const hdr = { "X-Forwarded-For": ip };
     for (let i = 0; i < 2; i++) assert.notEqual((await fetch(`${h.base}/oauth/authorize`, { headers: hdr })).status, 429);
     assert.equal((await fetch(`${h.base}/oauth/authorize`, { headers: hdr })).status, 429);
-    for (let i = 0; i < 5; i++) assert.notEqual((await fetch(`${h.base}/oauth/authorize/poll?sid=x`, { headers: hdr })).status, 429);
+    // The authorize budget is spent; the poll's own, wider budget still lets
+    // the interstitial poll, then limits it too.
+    for (let i = 0; i < 4; i++) assert.notEqual((await fetch(`${h.base}/oauth/authorize/poll?sid=x`, { headers: hdr })).status, 429);
+    const p = await fetch(`${h.base}/oauth/authorize/poll?sid=x`, { headers: hdr });
+    assert.equal(p.status, 429);
+    assert.ok(p.headers.get("retry-after"));
     const token = () =>
       fetch(`${h.base}/oauth/token`, {
         method: "POST",

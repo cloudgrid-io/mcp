@@ -49,7 +49,7 @@ globalThis.fetch = async (url, opts = {}) => {
 async function connect(edition, { token = "tok", lastDrop = null } = {}) {
   const ctx = {
     edition,
-    state: { pendingLoginCode: null, lastDrop },
+    state: { pendingLogin: null, lastDrop },
     canOpenBrowser: false,
     getToken: async () => token,
     getActiveGrid: async () => "acme",

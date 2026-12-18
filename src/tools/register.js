@@ -4,7 +4,7 @@
 
 import { z } from "zod";
 import { registerAppResource, RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
-import { newLoginCode, buildLoginUrl, pollStatusOnce, checkApiConnectivity, decodeJwt as decodeJwtAuth } from "../auth.js";
+import { startLogin, buildLoginUrl, pollLoginOnce, checkApiConnectivity, decodeJwt as decodeJwtAuth } from "../auth.js";
 import { ORIENTATION, fetchCorpus, listWorkflows } from "../playbook.js";
 import {
   CHATGPT_WIDGET_MIME,
@@ -742,9 +742,16 @@ export function registerTools(server, ctx) {
         } catch (err) {
           if (err.certError) return fail(err.message);
         }
-        const code = newLoginCode();
-        ctx.state.pendingLoginCode = code;
-        const url = buildLoginUrl(code);
+        // The handle keeps the device_code on this side; only the user_code
+        // goes in the link.
+        let login;
+        try {
+          login = await startLogin({ source: "mcp" });
+        } catch (err) {
+          return fail(err.message);
+        }
+        ctx.state.pendingLogin = login;
+        const url = buildLoginUrl(login.userCode);
         if (ctx.canOpenBrowser) tryOpenBrowser(url);
         return {
           content: [{ type: "text", text:
@@ -774,11 +781,17 @@ export function registerTools(server, ctx) {
         annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
       },
       async (input) => {
-        const code = input?.code || ctx.state.pendingLoginCode;
-        if (!code) return fail("No sign-in is in progress. Run grid_login first.");
+        // A `code` that names the pending sign-in (its user_code) resolves to it;
+        // any other code is polled as a client-chosen code.
+        const pending = ctx.state.pendingLogin;
+        const login =
+          input?.code && input.code !== pending?.userCode
+            ? { flow: "legacy", userCode: input.code }
+            : pending;
+        if (!login) return fail("No sign-in is in progress. Run grid_login first.");
         let status;
         try {
-          status = await pollStatusOnce(code);
+          status = await pollLoginOnce(login);
         } catch (err) {
           return fail(err.message);
         }
@@ -789,7 +802,7 @@ export function registerTools(server, ctx) {
           } catch (err) {
             return fail(`Signed in, but could not save credentials: ${err.message}`);
           }
-          ctx.state.pendingLoginCode = null;
+          if (login === pending) ctx.state.pendingLogin = null;
           const who = info?.email ? ` as ${info.email}` : "";
           return {
             content: [{ type: "text", text: `Signed in${who}. ${ctx.savedLocationNote()}` }],
@@ -804,6 +817,10 @@ export function registerTools(server, ctx) {
             }],
             structuredContent: { status: "pending" },
           };
+        }
+        if (login === pending) ctx.state.pendingLogin = null;
+        if (status.status === "invalid") {
+          return fail("This sign-in is no longer valid. Run grid_login to start again.");
         }
         return fail("The sign-in window expired (5 minutes). Run grid_login to start again.");
       },

@@ -4,7 +4,8 @@
 // discovery (RFC 8414 + RFC 9728), dynamic client registration (RFC 7591), and the
 // authorization-code flow with PKCE — as a thin BRIDGE over CloudGrid's existing
 // sign-in: /oauth/authorize shows an interstitial, the user completes the normal
-// api.cloudgrid.io/auth/login flow in a new tab, we poll /auth/status server-side,
+// api.cloudgrid.io/auth/login flow in a new tab, we poll the sign-in server-side
+// (the server-issued device code, RFC 8628; the device_code never leaves this server),
 // then redirect back to the client with an authorization code. /oauth/token
 // exchanges it (PKCE-verified) for an access token this server signs for itself
 // (src/mcp-tokens.js). The CloudGrid session the sign-in produced stays on the
@@ -20,7 +21,7 @@
 // only the short-lived authorize sessions and auth codes are in-memory.
 
 import { randomUUID, createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { newLoginCode, buildLoginUrl, pollStatusOnce, decodeJwt } from "./auth.js";
+import { startLogin, buildLoginUrl, pollLoginOnce, decodeJwt } from "./auth.js";
 import { AUTH_SCOPE } from "./web-auth.js";
 import { logSafe } from "./web-observability.js";
 
@@ -30,7 +31,7 @@ const CODE_TTL_MS = 5 * 60 * 1000; // authorize sessions + auth codes live 5 min
 // are 5-minute, retry-on-failure sessions: losing them to a restart just means
 // the user clicks "sign in" again, never that they must re-add the connector.
 // Client REGISTRATIONS are NOT here — they are stateless (see below, #3060).
-const authSessions = new Map(); // sid -> { cgCode, client_id, redirect_uri, state, code_challenge, resource, created }
+const authSessions = new Map(); // sid -> { login, client_id, redirect_uri, state, code_challenge, resource, created }
 const authCodes = new Map(); // code -> { grant, client_id, redirect_uri, code_challenge, resource, created }
 
 function sweep(map) {
@@ -274,9 +275,9 @@ export function shownClientName(clientName, redirectUri) {
 // --- Same-browser completion (#5785) ---------------------------------------------
 // The sign-in opens in a new tab of the browser that opened /oauth/authorize. On
 // completion the CloudGrid API sets that browser's `cloudgrid_session` cookie to
-// the same session it returns from /auth/status. The poll completes only when
+// the same session the sign-in poll returns. The poll completes only when
 //   1. it carries this server's own binding cookie for the authorize session, and
-//   2. its `cloudgrid_session` equals the session /auth/status returned.
+//   2. its `cloudgrid_session` equals the session the sign-in poll returned.
 // A sign-in finished in another browser (a forwarded link) therefore cannot
 // complete the flow. A browser already signed in to CloudGrid skips the sign-in
 // and approves with one click (POST /oauth/authorize/approve).
@@ -713,7 +714,16 @@ export function mountOAuth(app, opts) {
       boundResource = requested;
     }
     const sid = randomUUID();
-    const cgCode = newLoginCode();
+    // The sign-in handle stays in this server's memory: the page gets the
+    // login link (user_code only), never the device_code.
+    let login;
+    try {
+      login = await startLogin({ source: "mcp" });
+    } catch (err) {
+      console.error(`[oauth] sign-in could not start (${logSafe(String(err?.message || err), 120)})`);
+      sendOAuthError(res, "CloudGrid sign-in is unavailable right now. Try again in a moment.", 502);
+      return;
+    }
     const bind = randomBytes(18).toString("base64url");
     const formToken = randomBytes(18).toString("base64url");
     // Already signed in to CloudGrid in this browser: offer one-click Allow.
@@ -729,7 +739,7 @@ export function mountOAuth(app, opts) {
       }
     }
     authSessions.set(sid, {
-      cgCode,
+      login,
       bind,
       formToken,
       client_id: String(client_id),
@@ -752,7 +762,7 @@ export function mountOAuth(app, opts) {
     res.send(
       interstitialHtml({
         sid,
-        loginUrl: buildLoginUrl(cgCode, aiToolForRedirect(redirect_uri)),
+        loginUrl: buildLoginUrl(login.userCode, aiToolForRedirect(redirect_uri)),
         clientName: shownClientName(client.client_name, redirect_uri),
         redirectHost: new URL(String(redirect_uri)).host,
         redirectApp: nativeAppFor(redirect_uri),
@@ -830,7 +840,7 @@ export function mountOAuth(app, opts) {
     res.redirect(302, issueCode(sid, sess, grant));
   });
 
-  // The interstitial's poll — bridges to CloudGrid /auth/status.
+  // The interstitial's poll — bridges to the CloudGrid sign-in poll.
   app.get("/oauth/authorize/poll", async (req, res) => {
     corsOk(req, res);
     const sid = String(req.query.sid);
@@ -844,19 +854,20 @@ export function mountOAuth(app, opts) {
     // kept here; it is released only to this same browser, below.
     if (!sess.grant) {
       const now = Date.now();
-      if (now - (sess.lastPoll ?? 0) < POLL_MIN_INTERVAL_MS) {
+      const minInterval = Math.max(POLL_MIN_INTERVAL_MS, sess.login.intervalMs ?? 0);
+      if (now - (sess.lastPoll ?? 0) < minInterval) {
         res.json({ status: "pending" });
         return;
       }
       sess.lastPoll = now;
       let upstream;
       try {
-        upstream = await pollStatusOnce(sess.cgCode);
+        upstream = await pollLoginOnce(sess.login);
       } catch {
         res.json({ status: "pending" });
         return;
       }
-      if (upstream.status === "expired") {
+      if (upstream.status === "expired" || upstream.status === "invalid") {
         authSessions.delete(sid);
         res.json({ status: "expired" });
         return;
