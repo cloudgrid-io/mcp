@@ -104,6 +104,7 @@
     "test:delete-hosted": "node test/delete-hosted.test.mjs",
     "test:served-text-policy": "node test/served-text-policy.test.mjs",
     "test:hosted-no-auto-log": "node test/hosted-no-auto-log.test.mjs",
+    "test:skill-login-doc": "node test/skill-login-doc.test.mjs",
     "build:widgets": "node scripts/build-widgets.mjs",
     "build:icons": "node scripts/build-icons.mjs"
   },

@@ -27,28 +27,41 @@ It opens the browser, handles the OAuth flow, and stores the token. Stop here.
 
 ## Path 2 — no CLI (the CLI-free flow)
 
-Reproduce the same OAuth flow by hand. It writes the same credentials file the CLI
-uses (`~/.cloudgrid/credentials`), so the two share one identity.
+Reproduce the same OAuth flow by hand with `curl` and `jq`. It writes the same
+credentials file the CLI uses (`~/.cloudgrid/credentials`), so the two share one
+identity.
 
-1. Make a session code and give the user the sign-in URL:
-
-   ```
-   CODE=$(uuidgen | tr 'A-Z' 'a-z')
-   LOGIN_URL="https://api.cloudgrid.io/auth/login?source=mcp&code=$CODE"
-   echo "Sign in with Google at: $LOGIN_URL"
-   ```
-
-   Show the user the URL. Wait for them to say they finished.
-
-2. Poll for the token (the window is 5 minutes; it is single-use):
+1. Start a sign-in. The server returns a `device_code` and a sign-in link:
 
    ```
-   curl -sS "https://api.cloudgrid.io/auth/status?code=$CODE"
+   START=$(curl -sS -X POST https://api.cloudgrid.io/auth/device/start \
+     -H 'content-type: application/json' -d '{"source":"mcp"}')
+   DEVICE_CODE=$(printf '%s' "$START" | jq -r .device_code)
+   LOGIN_URL=$(printf '%s' "$START" | jq -r .verification_uri)
+   echo "Sign in at: $LOGIN_URL"
    ```
 
-   - `{"status":"pending"}` or `404` — not done yet. Ask the user to finish, retry.
-   - `{"status":"authenticated","jwt":"..."}` — capture the `jwt`. Continue.
-   - `{"status":"expired"}` — the window closed. Start over from step 1.
+   Show the user only `LOGIN_URL`. The `device_code` is what collects the
+   token: keep it in the shell, and never show, log or share it. The user signs
+   in with Google, then chooses Approve on the page that follows. Wait for them
+   to say they finished.
+
+2. Collect the token with the `device_code` in the request body (the sign-in
+   lasts 15 minutes, and the token is returned once):
+
+   ```
+   RESULT=$(curl -sS -X POST https://api.cloudgrid.io/auth/device/token \
+     -H 'content-type: application/json' \
+     -d "{\"device_code\":\"$DEVICE_CODE\"}")
+   printf '%s' "$RESULT" | jq -r .status
+   ```
+
+   - `pending` — not done yet. Ask the user to finish, then retry after a few
+     seconds.
+   - `authenticated` — keep the token without printing it, then continue:
+     `JWT=$(printf '%s' "$RESULT" | jq -r .jwt)`
+   - `expired` or `invalid` — this sign-in can't be used any more. Start over
+     from step 1.
 
 3. Save the token in the CLI's format, readable only by the user:
 
@@ -63,8 +76,7 @@ uses (`~/.cloudgrid/credentials`), so the two share one identity.
    chmod 600 ~/.cloudgrid/credentials
    ```
 
-   If `jq` is not available, leave `email` and `user_id` empty — only the `jwt`
-   matters; the server reads identity from the token itself.
+   Only the `jwt` matters; the server reads identity from the token itself.
 
 ## UX rules
 
