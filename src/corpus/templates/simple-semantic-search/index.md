@@ -72,8 +72,12 @@ practical consequences:
 grid plug                       # first plug registers the entity from cloudgrid.yaml
                                 # + writes .cloudgrid/link.json, then builds + deploys
                                 # (async — live URL in ~2-3 min)
-grid visibility set <slug> link # default is grid-only (403 outside the org)
 ```
+
+A new plug starts at the grid's default visibility. Ask the user who should
+see it, and set it only on their answer (for example
+`grid visibility set <slug> link` for anyone with the URL). With no answer,
+make no visibility call.
 
 Then open the URL: a search box over the document, ranked by embedding
 similarity. Replace `services/web/src/document.txt` with the user's content and

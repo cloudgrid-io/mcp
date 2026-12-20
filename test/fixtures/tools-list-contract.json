@@ -1891,7 +1891,7 @@
       "additionalProperties": false,
       "properties": {
         "mode": {
-          "description": "Visibility mode. Default link.",
+          "description": "Visibility mode the user chose. Required; there is no default.",
           "enum": [
             "link",
             "private",
@@ -1906,7 +1906,8 @@
         }
       },
       "required": [
-        "name"
+        "name",
+        "mode"
       ],
       "type": "object"
     },
