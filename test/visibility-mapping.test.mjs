@@ -6,8 +6,35 @@
 //
 // Run: node test/visibility-mapping.test.mjs
 
-import { readFileSync } from "node:fs";
-import { PLAYBOOK, ORIENTATION, INSTRUCTIONS_WEB, INSTRUCTIONS_LOCAL } from "../src/playbook.js";
+import { PLAYBOOK, ORIENTATION, fetchCorpus } from "../src/playbook.js";
+
+// ── The "never private on its own" guard (cloudgrid-io/mcp#531) ───────────
+// Units: a table row or list item is its own unit; other wrapped lines join
+// into their paragraph. Each unit splits into clauses on . ! ? and ;.
+function clauses(text) {
+  const units = [];
+  let para = [];
+  const flush = () => { if (para.length) units.push(para.join(" ")); para = []; };
+  for (const line of text.split("\n")) {
+    const t = line.trim();
+    if (t === "") { flush(); continue; }
+    if (/^(\||[-*] |\d+\. )/.test(t)) flush();
+    para.push(t);
+    if (t.startsWith("|")) flush();
+  }
+  flush();
+  return units.flatMap((u) => u.replace(/\s+/g, " ").split(/(?<=[.!?;])\s+/));
+}
+// A clause about an unanswered, deferred or unspecified choice.
+const UNANSWERED = /\b(not|no|never|doesn't|don't) (answer|answers|reply|replies|respond|say|says|choose|chooses|pick|picks)\b|\bno answer\b|\bdefers?\b|\bdeferr|whatever you think|says nothing|without saying who|up to you|you decide|if you must choose/i;
+// Wordings that pick private (or the narrowest choice) on the agent's own.
+const PICKS_PRIVATE = /\b(make|makes|set|sets|keep|keeps|leave|leaves|default|defaults|narrow|narrows|fall back|falls back|choose|pick|prefer|use)\b[^.;|(]{0,30}\b(private|only (you|the owner)|just (you|me)|narrowest|most restrictive)\b|private by default|\bmost private\b|\bnarrowest\b|most restrictive|sharing never mentioned/i;
+
+/** The clauses that fall back to private: empty means guarded. */
+function privateFallbacks(text) {
+  return clauses(text).filter((c) =>
+    (UNANSWERED.test(c) && /\bprivate\b|only (you|the owner)|narrow/i.test(c)) || PICKS_PRIVATE.test(c));
+}
 
 let failures = 0;
 function check(label, cond) {
@@ -20,17 +47,12 @@ function check(label, cond) {
 check("playbook contains the two-axis model line",
   PLAYBOOK.includes("Two axes"));
 
-// A new plug keeps the server default: everyone in the grid, nothing outside
-// it. The agent does not ask on every plug and does not narrow it on its own.
-const NEW_PLUG_RULE = "On a NEW plug, keep the server default";
-const RESULT_SENTENCE = "Everyone in <grid> can see it; say if you want it private or shared by link.";
+check("playbook contains the visibility ask line",
+  PLAYBOOK.includes("ask who should see it"));
 
-check("playbook contains the new-plug default rule",
-  PLAYBOOK.includes(NEW_PLUG_RULE));
-
-check("playbook states the two-axis model BEFORE the new-plug rule",
+check("playbook states the two-axis model BEFORE the ask",
   PLAYBOOK.indexOf("Two axes") >= 0 &&
-  PLAYBOOK.indexOf("Two axes") < PLAYBOOK.indexOf(NEW_PLUG_RULE));
+  PLAYBOOK.indexOf("Two axes") < PLAYBOOK.indexOf("ask who should see it"));
 
 check("playbook defines a mapping table",
   /Answer.*grid_visibility.*call/i.test(PLAYBOOK) || /User says.*inside.*outside/i.test(PLAYBOOK));
@@ -59,65 +81,71 @@ check("mapping table includes spaces param for spaces row",
 
 // ── Part 2: structural — default, spaces trigger, model-before-ask ────────
 
-check("default: the new-plug rule names the whole grid, nothing outside it",
-  new RegExp(`${NEW_PLUG_RULE}[^\\n]*inside: grid, outside: none`).test(PLAYBOOK));
+// The no-answer fallback (cloudgrid-io/mcp#531): ask first; only when the user
+// gives no answer does the new plug keep the default the plug result reports.
+// There is no "most private" fallback: the agent never narrows it on its own.
+const NO_ANSWER = PLAYBOOK.split("\n").find((l) => /when the user does not answer/i.test(l)) ?? "";
+check("playbook defines the no-answer fallback", NO_ANSWER !== "");
+check("no answer → keep the default the plug result reports",
+  /keep the default the plug result reports/i.test(NO_ANSWER));
+check("no answer → no grid_visibility call",
+  /no `grid_visibility` call/.test(NO_ANSWER));
+check("no answer → not narrowed to private",
+  !/private/i.test(NO_ANSWER));
+check(`no private fallback anywhere in the playbook${privateFallbacks(PLAYBOOK).map((c) => `\n     ${c}`).join("")}`,
+  privateFallbacks(PLAYBOOK).length === 0);
+check("the ask comes before the no-answer fallback",
+  PLAYBOOK.indexOf("ask who should see it") < PLAYBOOK.indexOf(NO_ANSWER) && NO_ANSWER !== "");
+// A link asked for without saying who adds the link and keeps the reported
+// inside value: it never takes the "anyone with the link" row (inside: private).
+const LINK_NO_WHO = clauses(PLAYBOOK).find((c) => /link without saying who/i.test(c)) ?? "";
+check("a link asked for without saying who → keeps the reported inside, sets only outside: link",
+  /keep `inside` as the plug result reports it/.test(LINK_NO_WHO) && /`outside: link`/.test(LINK_NO_WHO));
+check("a link asked for without saying who → not the anyone-with-the-link row, not private",
+  LINK_NO_WHO !== "" && !/anyone with the link/i.test(LINK_NO_WHO) && !/private/i.test(LINK_NO_WHO));
+check("a link asked for without saying who → never narrows inside",
+  /Never narrow `inside` on your own/.test(PLAYBOOK));
 
-check("default: the whole-grid sentence is the wording for the whole-grid case only",
-  /\(`grid`\)[^\n]*Everyone in <grid> can see it; say if you want it private or shared by link\./.test(PLAYBOOK));
+// grid_start's orientation carries the same rule in one sentence.
+check("orientation: asks who should see it", /ask who should see it/i.test(ORIENTATION));
+check("orientation: no answer keeps the default the plug result reports",
+  /if the user does not answer, keep the default the plug result reports/i.test(ORIENTATION));
+check(`orientation: no private fallback${privateFallbacks(ORIENTATION).map((c) => `\n     ${c}`).join("")}`,
+  privateFallbacks(ORIENTATION).length === 0);
 
-// A grid can narrow the default (a default space, or its own default), so the
-// agent says the audience the plug result reports, never a fixed sentence.
-const REPORTED = /as the plug result reports it/i;
-check("default: the agent says who can open it as the plug result reports it",
-  new RegExp(`${NEW_PLUG_RULE}[^\\n]*as the plug result reports it`).test(PLAYBOOK));
+// The docs-app workflow (a byte-identical twin of cloudgrid-io/skills
+// workflows/docs-app.md) asks, and falls back the same way.
+const DOCS_APP = (fetchCorpus("workflow", "docs-app") ?? "").replace(/\s+/g, " ");
+check("docs-app: asks who should open it", /ASK the user who should be able to open it/.test(DOCS_APP));
+check("docs-app: no answer keeps the default the plug result reports",
+  /If they do not answer, keep the default the plug result reports/.test(DOCS_APP));
+const DOCS_APP_RAW = fetchCorpus("workflow", "docs-app") ?? "";
+check(`docs-app: no private fallback${privateFallbacks(DOCS_APP_RAW).map((c) => `\n     ${c}`).join("")}`,
+  DOCS_APP_RAW !== "" && privateFallbacks(DOCS_APP_RAW).length === 0);
 
-const REPORTED_WORDS = [
-  ["space", "(`space`)", "Members of <space> in <grid> can see it; say if you want the whole grid, private, or shared by link."],
-  ["private", "(`private`)", "Only you can see it; say if you want everyone in <grid> to see it, or a link to share."],
-  ["link", "(`link`)", "Anyone with the link can open it; say if you want it limited to <grid> or private."],
-  ["authenticated", "(`authenticated`)", "Anyone with the link who is signed in to Cloudgrid can open it; say if you want it limited to <grid> or private."],
-  ["public", "(`public`)", "Anyone can open it, and search engines can list it; say if you want it limited to <grid> or private."],
-];
-for (const [key, marker, words] of REPORTED_WORDS) {
-  check(`reported ${key} → its own words`,
-    PLAYBOOK.split("\n").some((l) => l.includes(marker) && l.includes(words)));
+// The guard itself: every known wording of a private fallback is caught, and
+// the real text is not.
+for (const bad of [
+  "When the user defers, make it private.",
+  "If the user says nothing at all, set inside: private, outside: none.",
+  "If they do not answer, keep the default. Otherwise make it private.",
+  "If you must choose, prefer the narrowest.",
+  "With no answer, make it private.",
+  "If the user does not answer, set it to private.",
+  "Pick the most private option.",
+  "It is private by default.",
+  "When the user doesn't reply, keep it to just you.",
+  "Asked for a link without saying who → the anyone with the link row (inside: private).",
+]) {
+  check(`guard catches: ${bad}`, privateFallbacks(bad).length > 0);
 }
-check("reported visibility not confirmed → the agent does not say who can open it",
-  /not confirmed[^\n]*Do not say who can open it/i.test(PLAYBOOK));
-
-check("default: grid_visibility only when the user asks",
-  /only when the user asks/i.test(PLAYBOOK));
-
-check("deferred case keeps the default (no narrowing to private) and reports it",
-  /whatever you think[^\n]*keep the default[^\n]*as the plug result reports it/i.test(PLAYBOOK));
-
-check("no rule narrows a new plug to private when sharing is not mentioned",
-  !/never mentioned[^\n]*inside: private/i.test(PLAYBOOK) &&
-  !/most private option/i.test(PLAYBOOK));
-
-// Every agent-facing text says the same thing: no ask on every new plug.
-const ASK_EVERY_PLUG = /ask who should see it|ASK the user who should|most private option|Do not pick the visibility for them/i;
-const AGENT_TEXTS = [
-  ["playbook.md", PLAYBOOK],
-  ["ORIENTATION", ORIENTATION],
-  ["INSTRUCTIONS_WEB", INSTRUCTIONS_WEB],
-  ["INSTRUCTIONS_LOCAL", INSTRUCTIONS_LOCAL],
-  ["workflows/docs-app.md", readFileSync(new URL("../src/corpus/workflows/docs-app.md", import.meta.url), "utf8")],
-];
-for (const [name, text] of AGENT_TEXTS) {
-  check(`${name}: does not tell the agent to ask on every new plug`, !ASK_EVERY_PLUG.test(text));
+for (const ok of [
+  "Ask who should see it, then set it with `grid_visibility` (private, grid, or link).",
+  "If the user does not answer, keep the default the plug result reports and make no `grid_visibility` call.",
+  "| \"just me\" / \"private\" | `private` | `none` | |",
+]) {
+  check(`guard allows: ${ok}`, privateFallbacks(ok).length === 0);
 }
-
-check("ORIENTATION: say who can open it as the plug result reports it; the whole-grid words for that case",
-  REPORTED.test(ORIENTATION) && ORIENTATION.includes(`whole grid: "${RESULT_SENTENCE}"`));
-
-// No agent text claims every new plug is whole-grid: a grid can narrow it.
-const FIXED_AUDIENCE = /new plug is visible to everyone in its grid|State the result: "Everyone in/i;
-for (const [name, text] of AGENT_TEXTS) {
-  check(`${name}: no fixed whole-grid claim for every new plug`, !FIXED_AUDIENCE.test(text));
-}
-check("workflows/docs-app.md: says who can open it as the plug result reports it",
-  REPORTED.test(AGENT_TEXTS[4][1]));
 
 check("spaces has a trigger condition (not in default ask)",
   /do not offer.*spaces.*unless/i.test(PLAYBOOK) ||

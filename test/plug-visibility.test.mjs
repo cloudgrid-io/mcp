@@ -10,6 +10,8 @@
 //   4. an unreadable visibility is never guessed: no current_visibility, and
 //      the text says it is not confirmed.
 //   5. an update states the current visibility too, without re-asking.
+//   5b. a create asks, and with no answer keeps the visibility it reports
+//       (no grid_visibility call, never narrowed to private).
 //   6. the live-result card gets current_visibility and marks that pill.
 //   7. the same result on the local edition.
 //   8. visibilityKeyFromRead folds every stored form to one label key.
@@ -67,11 +69,14 @@ try {
   check("create → read-back carries the caller's session", gets("/api/v2/inspirations/ent-p")[0]?.headers.Authorization === "Bearer jwt-v");
   check("create → structured current_visibility is private", c.structured.current_visibility === "private");
   check("create → text names it", c.text.includes("Who can open it: Private: only you can open it. grid_visibility changes who can open it."));
-  check("create → keeps the visibility, changes it only when the user asks, still offers the options",
-    !/ASK the user/.test(c.text) &&
-    /call grid_visibility only when the user asks/.test(c.text) &&
-    c.structured.visibility_options?.length === 3);
+  check("create → still asks the user, still offers the options",
+    /ASK the user who should be able to open this/.test(c.text) && c.structured.visibility_options?.length === 3);
   check("create → never claims anyone with the link can open it", !/Who can open it: Link/.test(c.text));
+  // cloudgrid-io/mcp#531: ask first; with no answer the page keeps what the
+  // plug result reports, and the agent never narrows it on its own.
+  check("create → no answer keeps the reported visibility, with no grid_visibility call",
+    c.text.includes("If the user does not answer, make no grid_visibility call: it keeps the visibility it has now (Only you)."));
+  check("create → no private fallback", !/most private|set it to private/i.test(c.text));
 
   // ── 6. the card gets it and marks that pill ─────────────────────────────
   const model = readResult({ content: [{ type: "text", text: c.text }], structuredContent: c.structured });
@@ -114,6 +119,9 @@ try {
   check("read fails → text says not confirmed and points to grid_visibility",
     u.text.includes("Who can open it: not confirmed.") && /Do not tell the user who can open it; grid_visibility sets it\./.test(u.text));
   check("read fails → the plug still succeeds", /Your app is live/.test(u.text));
+  check("read fails → still asks, and no answer keeps the platform's default",
+    /ASK the user who should be able to open this/.test(u.text) &&
+    u.text.includes("If the user does not answer, make no grid_visibility call: it keeps the visibility the platform gave it."));
   check("read fails → card marks no pill",
     visibilityPills(readResult({ content: [{ type: "text", text: u.text }], structuredContent: u.structured })).every((p) => !p.pressed));
 
@@ -132,6 +140,7 @@ try {
   const e = await runPlug(makeCtx(), { html: "<h1>v2</h1>", target_entity_id: "ent-p" });
   check("update → names the current visibility", e.structured.current_visibility === "private" && e.text.includes("Who can open it: Private: only you can open it."));
   check("update → does not re-ask or offer options", !/ASK the user/.test(e.text) && e.structured.visibility_options === undefined);
+  check("update → no no-answer line either", !/does not answer/.test(e.text));
 
   // ── 7. local edition, same code path ─────────────────────────────────────
   reset({
@@ -140,80 +149,6 @@ try {
   });
   const l = await runPlug(makeCtx({ edition: "local" }), { html: "<h1>local</h1>" });
   check("local edition → same visibility line", l.structured.current_visibility === "private" && l.text.includes("Who can open it: Private: only you can open it."));
-
-  // ── 9. a new plug states the audience the API reports, not a fixed one ───
-  // The plug response's legacy `visibility: grid` is the same for the whole
-  // grid and for a grid whose default space narrows a new creation, so it is
-  // read back; the read-back's axes and space list decide the words.
-  const APP = { entity_id: "ent-s", slug: "s", grid: "acme", url: "https://s.acme.cloudgrid.io", status: "live", detection: { kind: "app" }, visibility: "grid" };
-  const appFiles = { artifact_files: [{ path: "index.html", content: "<h1>s</h1>" }], hints: { kind: "app" } };
-
-  reset({
-    "/api/v2/plug": { status: 202, body: APP },
-    "/api/v2/runtimes/ent-s/card": { status: 200, body: { visibility: "grid", share_scope: "spaces", external_access: "none", visibility_spaces: ["design"], spaces: [{ space_id: "sp1", slug: "design", name: "Design" }] } },
-  });
-  const sp = await runPlug(makeCtx(), appFiles);
-  check("default space → legacy grid in the plug response is read back", gets("/api/v2/runtimes/ent-s/card").length === 1);
-  check("default space → current_visibility is space, with the space named",
-    sp.structured.current_visibility === "space" && JSON.stringify(sp.structured.current_visibility_spaces) === JSON.stringify(["Design"]));
-  check("default space → Who can open it names the space", sp.text.includes("Who can open it: Selected spaces (Design): members of these spaces in your grid can open it."));
-  check("default space → the user hears the space, not the whole grid",
-    sp.text.includes('Tell the user, in these words: "Members of Design in acme can see it; say if you want the whole grid, private, or shared by link."') &&
-    !/Everyone in acme can see it/.test(sp.text));
-
-  reset({
-    "/api/v2/plug": { status: 202, body: APP },
-    "/api/v2/runtimes/ent-s/card": { status: 200, body: { visibility: "grid", share_scope: "spaces", external_access: "none", visibility_spaces: ["design", "ops"] } },
-  });
-  const sl = await runPlug(makeCtx(), appFiles);
-  check("spaces without names → the slugs are used",
-    JSON.stringify(sl.structured.current_visibility_spaces) === JSON.stringify(["design", "ops"]) &&
-    sl.text.includes('"Members of design and ops in acme can see it;'));
-
-  reset({
-    "/api/v2/plug": { status: 202, body: APP },
-    "/api/v2/runtimes/ent-s/card": { status: 200, body: { visibility: "grid", share_scope: "grid", external_access: "none", visibility_spaces: ["everyone"] } },
-  });
-  const wg = await runPlug(makeCtx(), appFiles);
-  check("whole grid → the whole-grid sentence, with the grid's name",
-    wg.structured.current_visibility === "grid" && wg.structured.current_visibility_spaces === undefined &&
-    wg.text.includes('Tell the user, in these words: "Everyone in acme can see it; say if you want it private or shared by link."'));
-
-  reset({
-    "/api/v2/plug": { status: 202, body: APP },
-    "/api/v2/runtimes/ent-s/card": { status: 500, body: {} },
-  });
-  const ug = await runPlug(makeCtx(), appFiles);
-  check("legacy grid and the read-back fails → not confirmed, no whole-grid claim",
-    ug.structured.current_visibility === undefined && ug.text.includes("Who can open it: not confirmed.") &&
-    !/Everyone in acme/.test(ug.text) && !/Tell the user, in these words/.test(ug.text) &&
-    /call grid_visibility only when the user asks/.test(ug.text));
-
-  const tell = async (body, want) => {
-    reset({ "/api/v2/plug": { status: 201, body: { ...PAGE, ...body } } });
-    const r = await runPlug(makeCtx(), { html: "<h1>t</h1>" });
-    check(`new plug, ${JSON.stringify(body)} → "${want}"`, r.text.includes(`Tell the user, in these words: "${want}"`));
-  };
-  await tell({ visibility: "private" }, "Only you can see it; say if you want everyone in acme to see it, or a link to share.");
-  await tell({ visibility: "link" }, "Anyone with the link can open it; say if you want it limited to acme or private.");
-  await tell({ visibility: "public" }, "Anyone can open it, and search engines can list it; say if you want it limited to acme or private.");
-  await tell({ share_scope: "private", external_access: "link", require_signin: true }, "Anyone with the link who is signed in to Cloudgrid can open it; say if you want it limited to acme or private.");
-
-  reset({
-    "/api/v2/plug": { status: 202, body: { ...APP, grid: undefined } },
-    "/api/v2/runtimes/ent-s/card": { status: 200, body: { share_scope: "grid", external_access: "none" } },
-  });
-  const ng = await runPlug({ ...makeCtx(), getActiveGrid: async () => null }, appFiles);
-  check("grid name unknown → 'your grid'", ng.text.includes('"Everyone in your grid can see it;'));
-
-  reset({
-    "/api/v2/plug": { status: 202, body: { entity_id: "ent-s", slug: "s", grid: "acme", url: "https://s.acme.cloudgrid.io", status: "live", visibility: "grid" } },
-    "/api/v2/runtimes/ent-s/card": { status: 200, body: { share_scope: "spaces", external_access: "none", visibility_spaces: ["design"] } },
-  });
-  const es = await runPlug(makeCtx(), { ...appFiles, target_entity_id: "ent-s" });
-  check("update in a space → names the space, says nothing to the user, offers nothing",
-    es.structured.current_visibility === "space" && es.text.includes("Selected spaces (design)") &&
-    !/Tell the user, in these words/.test(es.text) && es.structured.visibility_options === undefined);
 
   // ── 8. folding table ─────────────────────────────────────────────────────
   const fold = [
