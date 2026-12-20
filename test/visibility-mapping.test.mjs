@@ -6,8 +6,7 @@
 //
 // Run: node test/visibility-mapping.test.mjs
 
-import { readFileSync } from "node:fs";
-import { PLAYBOOK, ORIENTATION, INSTRUCTIONS_WEB, INSTRUCTIONS_LOCAL } from "../src/playbook.js";
+import { PLAYBOOK } from "../src/playbook.js";
 
 let failures = 0;
 function check(label, cond) {
@@ -20,17 +19,12 @@ function check(label, cond) {
 check("playbook contains the two-axis model line",
   PLAYBOOK.includes("Two axes"));
 
-// A new plug keeps the server default: everyone in the grid, nothing outside
-// it. The agent does not ask on every plug and does not narrow it on its own.
-const NEW_PLUG_RULE = "On a NEW plug, keep the server default";
-const RESULT_SENTENCE = "Everyone in <grid> can see it; say if you want it private or shared by link.";
+check("playbook contains the visibility ask line",
+  PLAYBOOK.includes("ask who should see it"));
 
-check("playbook contains the new-plug default rule",
-  PLAYBOOK.includes(NEW_PLUG_RULE));
-
-check("playbook states the two-axis model BEFORE the new-plug rule",
+check("playbook states the two-axis model BEFORE the ask",
   PLAYBOOK.indexOf("Two axes") >= 0 &&
-  PLAYBOOK.indexOf("Two axes") < PLAYBOOK.indexOf(NEW_PLUG_RULE));
+  PLAYBOOK.indexOf("Two axes") < PLAYBOOK.indexOf("ask who should see it"));
 
 check("playbook defines a mapping table",
   /Answer.*grid_visibility.*call/i.test(PLAYBOOK) || /User says.*inside.*outside/i.test(PLAYBOOK));
@@ -59,65 +53,16 @@ check("mapping table includes spaces param for spaces row",
 
 // ── Part 2: structural — default, spaces trigger, model-before-ask ────────
 
-check("default: the new-plug rule names the whole grid, nothing outside it",
-  new RegExp(`${NEW_PLUG_RULE}[^\\n]*inside: grid, outside: none`).test(PLAYBOOK));
+check("playbook defines an explicit default for the deferred case",
+  /default when the user defers/i.test(PLAYBOOK) || /whatever you think/i.test(PLAYBOOK));
 
-check("default: the whole-grid sentence is the wording for the whole-grid case only",
-  /\(`grid`\)[^\n]*Everyone in <grid> can see it; say if you want it private or shared by link\./.test(PLAYBOOK));
+check("default: sharing mentioned → private + link",
+  /share a link.*inside: private.*outside: link/i.test(PLAYBOOK) ||
+  /asked to share.*inside: private.*outside: link/i.test(PLAYBOOK));
 
-// A grid can narrow the default (a default space, or its own default), so the
-// agent says the audience the plug result reports, never a fixed sentence.
-const REPORTED = /as the plug result reports it/i;
-check("default: the agent says who can open it as the plug result reports it",
-  new RegExp(`${NEW_PLUG_RULE}[^\\n]*as the plug result reports it`).test(PLAYBOOK));
-
-const REPORTED_WORDS = [
-  ["space", "(`space`)", "Members of <space> in <grid> can see it; say if you want the whole grid, private, or shared by link."],
-  ["private", "(`private`)", "Only you can see it; say if you want everyone in <grid> to see it, or a link to share."],
-  ["link", "(`link`)", "Anyone with the link can open it; say if you want it limited to <grid> or private."],
-  ["authenticated", "(`authenticated`)", "Anyone with the link who is signed in to Cloudgrid can open it; say if you want it limited to <grid> or private."],
-  ["public", "(`public`)", "Anyone can open it, and search engines can list it; say if you want it limited to <grid> or private."],
-];
-for (const [key, marker, words] of REPORTED_WORDS) {
-  check(`reported ${key} → its own words`,
-    PLAYBOOK.split("\n").some((l) => l.includes(marker) && l.includes(words)));
-}
-check("reported visibility not confirmed → the agent does not say who can open it",
-  /not confirmed[^\n]*Do not say who can open it/i.test(PLAYBOOK));
-
-check("default: grid_visibility only when the user asks",
-  /only when the user asks/i.test(PLAYBOOK));
-
-check("deferred case keeps the default (no narrowing to private) and reports it",
-  /whatever you think[^\n]*keep the default[^\n]*as the plug result reports it/i.test(PLAYBOOK));
-
-check("no rule narrows a new plug to private when sharing is not mentioned",
-  !/never mentioned[^\n]*inside: private/i.test(PLAYBOOK) &&
-  !/most private option/i.test(PLAYBOOK));
-
-// Every agent-facing text says the same thing: no ask on every new plug.
-const ASK_EVERY_PLUG = /ask who should see it|ASK the user who should|most private option|Do not pick the visibility for them/i;
-const AGENT_TEXTS = [
-  ["playbook.md", PLAYBOOK],
-  ["ORIENTATION", ORIENTATION],
-  ["INSTRUCTIONS_WEB", INSTRUCTIONS_WEB],
-  ["INSTRUCTIONS_LOCAL", INSTRUCTIONS_LOCAL],
-  ["workflows/docs-app.md", readFileSync(new URL("../src/corpus/workflows/docs-app.md", import.meta.url), "utf8")],
-];
-for (const [name, text] of AGENT_TEXTS) {
-  check(`${name}: does not tell the agent to ask on every new plug`, !ASK_EVERY_PLUG.test(text));
-}
-
-check("ORIENTATION: say who can open it as the plug result reports it; the whole-grid words for that case",
-  REPORTED.test(ORIENTATION) && ORIENTATION.includes(`whole grid: "${RESULT_SENTENCE}"`));
-
-// No agent text claims every new plug is whole-grid: a grid can narrow it.
-const FIXED_AUDIENCE = /new plug is visible to everyone in its grid|State the result: "Everyone in/i;
-for (const [name, text] of AGENT_TEXTS) {
-  check(`${name}: no fixed whole-grid claim for every new plug`, !FIXED_AUDIENCE.test(text));
-}
-check("workflows/docs-app.md: says who can open it as the plug result reports it",
-  REPORTED.test(AGENT_TEXTS[4][1]));
+check("default: sharing not mentioned → private + none",
+  /never mentioned.*inside: private.*outside: none/i.test(PLAYBOOK) ||
+  /sharing never mentioned.*private.*none/i.test(PLAYBOOK));
 
 check("spaces has a trigger condition (not in default ask)",
   /do not offer.*spaces.*unless/i.test(PLAYBOOK) ||
