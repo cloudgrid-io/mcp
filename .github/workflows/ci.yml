@@ -441,6 +441,10 @@ jobs:
       # plug sends nothing beyond the plug itself, and grid_note / grid_report
       # send only when called, with descriptions that say what is sent.
       - run: npm run test:hosted-no-auto-log
+      # The CLI-free sign-in in the login doc starts on the server and collects the
+      # token with the device_code in a POST body; it never teaches a client-made
+      # code polled at /auth/status.
+      - run: npm run test:skill-login-doc
 
   readme-tool-table:
     runs-on: ubuntu-latest
