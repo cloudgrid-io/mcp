@@ -10,6 +10,8 @@
 //   4. an unreadable visibility is never guessed: no current_visibility, and
 //      the text says it is not confirmed.
 //   5. an update states the current visibility too, without re-asking.
+//   5b. a create asks, and with no answer keeps the visibility it reports
+//       (no grid_visibility call, never narrowed to private).
 //   6. the live-result card gets current_visibility and marks that pill.
 //   7. the same result on the local edition.
 //   8. visibilityKeyFromRead folds every stored form to one label key.
@@ -70,6 +72,11 @@ try {
   check("create → still asks the user, still offers the options",
     /ASK the user who should be able to open this/.test(c.text) && c.structured.visibility_options?.length === 3);
   check("create → never claims anyone with the link can open it", !/Who can open it: Link/.test(c.text));
+  // cloudgrid-io/mcp#531: ask first; with no answer the page keeps what the
+  // plug result reports, and the agent never narrows it on its own.
+  check("create → no answer keeps the reported visibility, with no grid_visibility call",
+    c.text.includes("If the user does not answer, make no grid_visibility call: it keeps the visibility it has now (Only you)."));
+  check("create → no private fallback", !/most private|set it to private/i.test(c.text));
 
   // ── 6. the card gets it and marks that pill ─────────────────────────────
   const model = readResult({ content: [{ type: "text", text: c.text }], structuredContent: c.structured });
@@ -112,6 +119,9 @@ try {
   check("read fails → text says not confirmed and points to grid_visibility",
     u.text.includes("Who can open it: not confirmed.") && /Do not tell the user who can open it; grid_visibility sets it\./.test(u.text));
   check("read fails → the plug still succeeds", /Your app is live/.test(u.text));
+  check("read fails → still asks, and no answer keeps the platform's default",
+    /ASK the user who should be able to open this/.test(u.text) &&
+    u.text.includes("If the user does not answer, make no grid_visibility call: it keeps the visibility the platform gave it."));
   check("read fails → card marks no pill",
     visibilityPills(readResult({ content: [{ type: "text", text: u.text }], structuredContent: u.structured })).every((p) => !p.pressed));
 
@@ -130,6 +140,7 @@ try {
   const e = await runPlug(makeCtx(), { html: "<h1>v2</h1>", target_entity_id: "ent-p" });
   check("update → names the current visibility", e.structured.current_visibility === "private" && e.text.includes("Who can open it: Private: only you can open it."));
   check("update → does not re-ask or offer options", !/ASK the user/.test(e.text) && e.structured.visibility_options === undefined);
+  check("update → no no-answer line either", !/does not answer/.test(e.text));
 
   // ── 7. local edition, same code path ─────────────────────────────────────
   reset({

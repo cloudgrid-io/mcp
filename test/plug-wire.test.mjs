@@ -233,6 +233,9 @@ try {
       ["private", "grid", "link"].every((v) => w.structured.visibility_options.some((o) => o.value === v)) &&
       !w.structured.visibility_options.some((o) => ["org", "authenticated", "space"].includes(o.value)));
     check("new deploy → instructs the agent to ASK then grid_visibility", /ASK the user who should be able to open this/.test(w.text) && /grid_visibility/.test(w.text));
+    check("new deploy → with no answer it keeps the whole-grid default, never private",
+      w.text.includes("If the user does not answer, make no grid_visibility call: it keeps the visibility it has now (Everyone in your grid).") &&
+      !/most private|set it to private/i.test(w.text));
     check("web authed html create → says Your app is live", /Your app is live/.test(w.text));
     // #321 finding 3: guard the create path too. Inverting the gate to
     // `isEdit && data.entity_id` would keep the edit assertions green while

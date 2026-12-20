@@ -2722,6 +2722,14 @@ export async function runPlug(ctx, input, deps = {}) {
             .join("; ")
         }. Finer control: a sign-in-required link (require_signin), search-indexed (indexed), or selected spaces (inside: spaces).`,
       );
+      // cloudgrid-io/mcp#531: only when the user gives no answer does the new
+      // plug keep the default it was created with. Never narrowed on the
+      // agent's own judgment.
+      lines.push(
+        current
+          ? `If the user does not answer, make no grid_visibility call: it keeps the visibility it has now (${VISIBILITY_LABELS[current]}).`
+          : "If the user does not answer, make no grid_visibility call: it keeps the visibility the platform gave it.",
+      );
     }
   }
   return { text: lines.join("\n"), structured };

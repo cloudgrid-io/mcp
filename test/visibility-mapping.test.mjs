@@ -6,7 +6,7 @@
 //
 // Run: node test/visibility-mapping.test.mjs
 
-import { PLAYBOOK } from "../src/playbook.js";
+import { PLAYBOOK, ORIENTATION, fetchCorpus } from "../src/playbook.js";
 
 let failures = 0;
 function check(label, cond) {
@@ -53,16 +53,37 @@ check("mapping table includes spaces param for spaces row",
 
 // ── Part 2: structural — default, spaces trigger, model-before-ask ────────
 
-check("playbook defines an explicit default for the deferred case",
-  /default when the user defers/i.test(PLAYBOOK) || /whatever you think/i.test(PLAYBOOK));
+// The no-answer fallback (cloudgrid-io/mcp#531): ask first; only when the user
+// gives no answer does the new plug keep the default the plug result reports.
+// There is no "most private" fallback: the agent never narrows it on its own.
+const NO_ANSWER = PLAYBOOK.split("\n").find((l) => /when the user does not answer/i.test(l)) ?? "";
+check("playbook defines the no-answer fallback", NO_ANSWER !== "");
+check("no answer → keep the default the plug result reports",
+  /keep the default the plug result reports/i.test(NO_ANSWER));
+check("no answer → no grid_visibility call",
+  /no `grid_visibility` call/.test(NO_ANSWER));
+check("no answer → not narrowed to private",
+  !/private/i.test(NO_ANSWER));
+check("no private fallback anywhere in the playbook",
+  !/most private/i.test(PLAYBOOK) && !/never mentioned/i.test(PLAYBOOK) && !/set it to private/i.test(PLAYBOOK));
+check("the ask comes before the no-answer fallback",
+  PLAYBOOK.indexOf("ask who should see it") < PLAYBOOK.indexOf(NO_ANSWER) && NO_ANSWER !== "");
+check("a link asked for without saying who → the anyone-with-the-link row",
+  /link without saying who[^\n]*anyone with the link/i.test(PLAYBOOK));
 
-check("default: sharing mentioned → private + link",
-  /share a link.*inside: private.*outside: link/i.test(PLAYBOOK) ||
-  /asked to share.*inside: private.*outside: link/i.test(PLAYBOOK));
+// grid_start's orientation carries the same rule in one sentence.
+check("orientation: asks who should see it", /ask who should see it/i.test(ORIENTATION));
+check("orientation: no answer keeps the default the plug result reports",
+  /if the user does not answer, keep the default the plug result reports/i.test(ORIENTATION));
+check("orientation: no private fallback", !/most private/i.test(ORIENTATION));
 
-check("default: sharing not mentioned → private + none",
-  /never mentioned.*inside: private.*outside: none/i.test(PLAYBOOK) ||
-  /sharing never mentioned.*private.*none/i.test(PLAYBOOK));
+// The docs-app workflow (a byte-identical twin of cloudgrid-io/skills
+// workflows/docs-app.md) asks, and falls back the same way.
+const DOCS_APP = (fetchCorpus("workflow", "docs-app") ?? "").replace(/\s+/g, " ");
+check("docs-app: asks who should open it", /ASK the user who should be able to open it/.test(DOCS_APP));
+check("docs-app: no answer keeps the default the plug result reports",
+  /If they do not answer, keep the default the plug result reports/.test(DOCS_APP));
+check("docs-app: no private fallback", !/most private/i.test(DOCS_APP));
 
 check("spaces has a trigger condition (not in default ask)",
   /do not offer.*spaces.*unless/i.test(PLAYBOOK) ||
