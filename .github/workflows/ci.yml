@@ -189,6 +189,9 @@ jobs:
       - run: npm run test:result-output-schema
       - run: npm run test:tools-list-contract
       - run: npm run test:auth
+      # Sign-in uses the server-issued device code (RFC 8628): both editions,
+      # the code-status fallback on a 404 start, and no device_code in links or logs.
+      - run: npm run test:device-sign-in
       # OAuth-route gating (M14): anon host 404s OAuth discovery + registration;
       # auth host 200s with the right issuer; /healthz 200 on both.
       - run: npm run test:oauth-gate

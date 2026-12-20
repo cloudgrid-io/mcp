@@ -49,7 +49,7 @@ globalThis.fetch = async (url, opts = {}) => {
 function makeCtx({ token = null, edition = "local" } = {}) {
   return {
     edition,
-    state: { pendingLoginCode: null, lastDrop: null },
+    state: { pendingLogin: null, lastDrop: null },
     canOpenBrowser: false,
     getToken: async () => token,
     getActiveGrid: async () => null,

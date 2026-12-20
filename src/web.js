@@ -222,6 +222,10 @@ const RATE_LIMITS = {
   register: envInt(process.env, "MCP_RATE_OAUTH_REGISTER", 60),
   authorize: envInt(process.env, "MCP_RATE_OAUTH_AUTHORIZE", 30),
   token: envInt(process.env, "MCP_RATE_OAUTH_TOKEN", 120),
+  // The interstitial polls every two seconds (30 a minute per open page); 300
+  // leaves room for several sign-ins behind one address. A 429 is not a status
+  // the page knows, so it simply polls again two seconds later.
+  poll: envInt(process.env, "MCP_RATE_OAUTH_POLL", 300),
   mcp: envInt(process.env, "MCP_RATE_MCP", 1200),
   initialize: envInt(process.env, "MCP_RATE_MCP_INITIALIZE", 600),
 };
@@ -255,6 +259,7 @@ const limit = {
   register: perIpLimit(RATE_LIMITS.register),
   authorize: perIpLimit(RATE_LIMITS.authorize),
   token: perIpLimit(RATE_LIMITS.token),
+  poll: perIpLimit(RATE_LIMITS.poll),
   mcp: perIpLimit(RATE_LIMITS.mcp, { jsonRpc: true }),
   initialize: perIpLimit(RATE_LIMITS.initialize, { jsonRpc: true, skip: (req) => !isInitializeRequest(req.body) }),
 };
@@ -281,7 +286,7 @@ function negotiateProtocol(requested) {
 function makeWebContext(sessionId, identity) {
   return {
     edition: "web",
-    state: { pendingLoginCode: null, lastDrop: null },
+    state: { pendingLogin: null, lastDrop: null },
     canOpenBrowser: false,
     identity,
     getToken: identity.getToken,
@@ -315,12 +320,13 @@ mountLanding(app, PUBLIC_BASE);
 // OpenAI app-directory domain verification (404 unless the token is set).
 mountOpenAiChallenge(app, process.env.MCP_OPENAI_APPS_CHALLENGE);
 
-// Rate limits run before the OAuth handlers. Exact paths: the interstitial's
-// /oauth/authorize/poll is not limited here (it polls every two seconds).
+// Rate limits run before the OAuth handlers. Exact paths. The interstitial's
+// /oauth/authorize/poll gets its own, wider budget (it polls every two seconds).
 app.post("/oauth/register", limit.register);
 app.get("/oauth/authorize", limit.authorize);
 app.post("/oauth/authorize/approve", limit.authorize);
 app.post("/oauth/token", limit.token);
+app.get("/oauth/authorize/poll", limit.poll);
 
 mountOAuth(app, {
   bases: BASES,
@@ -471,7 +477,7 @@ function bindRequestIdentity(req, sessionId, principal, res) {
   }
   if (!ctx.boundSub) {
     ctx.boundSub = principal.sub;
-    ctx.state = { pendingLoginCode: null, lastDrop: null, client: ctx.state.client };
+    ctx.state = { pendingLogin: null, lastDrop: null, client: ctx.state.client };
   }
   ctx.identity.captureTransportToken(principal.platformToken);
   return true;

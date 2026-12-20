@@ -28,7 +28,7 @@ function tools(lastDrop = null) {
   }, {
     edition: "web",
     canOpenBrowser: false,
-    state: { pendingLoginCode: null, lastDrop },
+    state: { pendingLogin: null, lastDrop },
     getToken: async () => "jwt",
     getActiveGrid: async () => "acme",
     saveToken: async () => ({}),
