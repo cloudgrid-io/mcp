@@ -59,8 +59,12 @@ services:
 ```bash
 grid plug                      # first plug registers the entity from cloudgrid.yaml
                                # (honors its name:), then async build — live URL in ~2-3 minutes
-grid visibility set <slug> link
 ```
+
+A new plug starts at the grid's default visibility. Ask the user who should
+see it, and set it only on their answer (for example
+`grid visibility set <slug> link` for anyone with the URL). With no answer,
+make no visibility call.
 
 `.cloudgrid/link.json` (entity_id / grid / slug binding) is WRITTEN BY THE CLI on
 the first `grid plug` — never hand-author it. If the folder was copied from someone else's project,

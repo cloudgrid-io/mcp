@@ -101,6 +101,9 @@ jobs:
       # grid_create_project -> grid new argv (init->new migration): agent flag,
       # --needs, no --description, never emits init.
       - run: npm run test:create-project-args
+      # grid_share -> grid visibility set argv: mode is required (the user's
+      # choice), no default mode is ever sent.
+      - run: npm run test:share-args
       # Bundle-boot: build the .mcpb, extract to a spaced path, boot it over
       # stdio, assert initialize returns. Catches a broken artifact (missing
       # files) that unit tests never exercise. (mcpb crashed silently since 0.20.12.)

@@ -57,5 +57,5 @@ export {
   RUNTIME_TARGET_REFUSAL,
   VISIBILITY_SENTENCES,
 } from "./tools/deploy.js";
-export { registerTools, buildCreateProjectArgs } from "./tools/register.js";
+export { registerTools, buildCreateProjectArgs, buildShareArgs } from "./tools/register.js";
 export { decodeJwt } from "./auth.js";

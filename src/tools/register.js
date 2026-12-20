@@ -54,6 +54,16 @@ export function buildCreateProjectArgs({ kind, name, type, needs, dir, grid, org
   return args;
 }
 
+// Build the argv for grid_share → `grid visibility set <slug> <mode>`. The mode
+// is the user's choice: there is no default, so a missing mode throws instead of
+// sending a value nobody chose. Exported pure so the argv is unit-tested.
+export function buildShareArgs({ name, mode } = {}) {
+  if (!mode) {
+    throw new Error("grid_share needs a mode. Ask the user who should see it: private, grid, authenticated, or link.");
+  }
+  return ["visibility", "set", name, mode];
+}
+
 // ── Sign-in ask (#298) ──────────────────────────────────────────────────────
 // Until a rendered login card is possible (blocked on #297's answer + the
 // directory submission), this text IS the whole login experience on every
@@ -1411,13 +1421,13 @@ export function registerTools(server, ctx) {
   regTool(
     "grid_share",
     "Set visibility via CLI",
-    "Set an entity's visibility and print its URL. Defaults to link (anyone with the URL). Wraps `grid visibility set`.",
+    "Set an entity's visibility to the mode the user chose and print its URL. There is no default mode. Wraps `grid visibility set`.",
     {
       name: z.string().describe("Entity slug."),
-      mode: z.enum(["link", "private", "authenticated", "grid"]).optional().describe("Visibility mode. Default link."),
+      mode: z.enum(["link", "private", "authenticated", "grid"]).describe("Visibility mode the user chose. Required; there is no default."),
     },
     { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
-    cliTool(({ name, mode }) => ["visibility", "set", name, mode ?? "link"]),
+    cliTool((input) => buildShareArgs(input)),
   );
 
   regTool(

@@ -97,7 +97,7 @@ CLI uses, so the two share one identity.
 | `grid_login_status` | API | Finish a browser sign-in started from this server. |
 | `grid_create_project` | `grid new` | Scaffold a new CloudGrid app or agent folder (cloudgrid.yaml + a web service), optionally pre-declaring resources. |
 | `grid_view_logs` | `grid logs` | Tail recent logs for an entity. |
-| `grid_share` | `grid visibility set` | Set an entity's visibility and print its URL. |
+| `grid_share` | `grid visibility set` | Set an entity's visibility to the mode the user chose and print its URL. |
 | `grid_feedback` | `grid feedback list` | List recent feedback events for the active grid. |
 | `grid_whoami` | `grid whoami` | Show the signed-in user and active grid. |
 | `grid_switch_grid` | `grid use` | Switch the active grid. |
@@ -120,8 +120,8 @@ CLI uses, so the two share one identity.
 <!-- /gen:tools -->
 
 `grid_share` and `grid_visibility` overlap on purpose: `grid_share`
-wraps the CLI and defaults to `link`; `grid_visibility` is direct API, takes an
-explicit scope, and defaults its target to the session's last drop — it is the one
+wraps the CLI and takes a required mode (the user's choice, no default);
+`grid_visibility` is direct API, takes an explicit scope, and defaults its target to the session's last drop — it is the one
 the web edition gets.
 
 All tools carry MCP annotations (`readOnlyHint`, `destructiveHint`,
