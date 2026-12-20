@@ -8,6 +8,34 @@
 
 import { PLAYBOOK, ORIENTATION, fetchCorpus } from "../src/playbook.js";
 
+// ── The "never private on its own" guard (cloudgrid-io/mcp#531) ───────────
+// Units: a table row or list item is its own unit; other wrapped lines join
+// into their paragraph. Each unit splits into clauses on . ! ? and ;.
+function clauses(text) {
+  const units = [];
+  let para = [];
+  const flush = () => { if (para.length) units.push(para.join(" ")); para = []; };
+  for (const line of text.split("\n")) {
+    const t = line.trim();
+    if (t === "") { flush(); continue; }
+    if (/^(\||[-*] |\d+\. )/.test(t)) flush();
+    para.push(t);
+    if (t.startsWith("|")) flush();
+  }
+  flush();
+  return units.flatMap((u) => u.replace(/\s+/g, " ").split(/(?<=[.!?;])\s+/));
+}
+// A clause about an unanswered, deferred or unspecified choice.
+const UNANSWERED = /\b(not|no|never|doesn't|don't) (answer|answers|reply|replies|respond|say|says|choose|chooses|pick|picks)\b|\bno answer\b|\bdefers?\b|\bdeferr|whatever you think|says nothing|without saying who|up to you|you decide|if you must choose/i;
+// Wordings that pick private (or the narrowest choice) on the agent's own.
+const PICKS_PRIVATE = /\b(make|makes|set|sets|keep|keeps|leave|leaves|default|defaults|narrow|narrows|fall back|falls back|choose|pick|prefer|use)\b[^.;|(]{0,30}\b(private|only (you|the owner)|just (you|me)|narrowest|most restrictive)\b|private by default|\bmost private\b|\bnarrowest\b|most restrictive|sharing never mentioned/i;
+
+/** The clauses that fall back to private: empty means guarded. */
+function privateFallbacks(text) {
+  return clauses(text).filter((c) =>
+    (UNANSWERED.test(c) && /\bprivate\b|only (you|the owner)|narrow/i.test(c)) || PICKS_PRIVATE.test(c));
+}
+
 let failures = 0;
 function check(label, cond) {
   console.log(`${cond ? "ok  " : "FAIL"} ${label}`);
@@ -64,18 +92,26 @@ check("no answer → no grid_visibility call",
   /no `grid_visibility` call/.test(NO_ANSWER));
 check("no answer → not narrowed to private",
   !/private/i.test(NO_ANSWER));
-check("no private fallback anywhere in the playbook",
-  !/most private/i.test(PLAYBOOK) && !/never mentioned/i.test(PLAYBOOK) && !/set it to private/i.test(PLAYBOOK));
+check(`no private fallback anywhere in the playbook${privateFallbacks(PLAYBOOK).map((c) => `\n     ${c}`).join("")}`,
+  privateFallbacks(PLAYBOOK).length === 0);
 check("the ask comes before the no-answer fallback",
   PLAYBOOK.indexOf("ask who should see it") < PLAYBOOK.indexOf(NO_ANSWER) && NO_ANSWER !== "");
-check("a link asked for without saying who → the anyone-with-the-link row",
-  /link without saying who[^\n]*anyone with the link/i.test(PLAYBOOK));
+// A link asked for without saying who adds the link and keeps the reported
+// inside value: it never takes the "anyone with the link" row (inside: private).
+const LINK_NO_WHO = clauses(PLAYBOOK).find((c) => /link without saying who/i.test(c)) ?? "";
+check("a link asked for without saying who → keeps the reported inside, sets only outside: link",
+  /keep `inside` as the plug result reports it/.test(LINK_NO_WHO) && /`outside: link`/.test(LINK_NO_WHO));
+check("a link asked for without saying who → not the anyone-with-the-link row, not private",
+  LINK_NO_WHO !== "" && !/anyone with the link/i.test(LINK_NO_WHO) && !/private/i.test(LINK_NO_WHO));
+check("a link asked for without saying who → never narrows inside",
+  /Never narrow `inside` on your own/.test(PLAYBOOK));
 
 // grid_start's orientation carries the same rule in one sentence.
 check("orientation: asks who should see it", /ask who should see it/i.test(ORIENTATION));
 check("orientation: no answer keeps the default the plug result reports",
   /if the user does not answer, keep the default the plug result reports/i.test(ORIENTATION));
-check("orientation: no private fallback", !/most private/i.test(ORIENTATION));
+check(`orientation: no private fallback${privateFallbacks(ORIENTATION).map((c) => `\n     ${c}`).join("")}`,
+  privateFallbacks(ORIENTATION).length === 0);
 
 // The docs-app workflow (a byte-identical twin of cloudgrid-io/skills
 // workflows/docs-app.md) asks, and falls back the same way.
@@ -83,7 +119,33 @@ const DOCS_APP = (fetchCorpus("workflow", "docs-app") ?? "").replace(/\s+/g, " "
 check("docs-app: asks who should open it", /ASK the user who should be able to open it/.test(DOCS_APP));
 check("docs-app: no answer keeps the default the plug result reports",
   /If they do not answer, keep the default the plug result reports/.test(DOCS_APP));
-check("docs-app: no private fallback", !/most private/i.test(DOCS_APP));
+const DOCS_APP_RAW = fetchCorpus("workflow", "docs-app") ?? "";
+check(`docs-app: no private fallback${privateFallbacks(DOCS_APP_RAW).map((c) => `\n     ${c}`).join("")}`,
+  DOCS_APP_RAW !== "" && privateFallbacks(DOCS_APP_RAW).length === 0);
+
+// The guard itself: every known wording of a private fallback is caught, and
+// the real text is not.
+for (const bad of [
+  "When the user defers, make it private.",
+  "If the user says nothing at all, set inside: private, outside: none.",
+  "If they do not answer, keep the default. Otherwise make it private.",
+  "If you must choose, prefer the narrowest.",
+  "With no answer, make it private.",
+  "If the user does not answer, set it to private.",
+  "Pick the most private option.",
+  "It is private by default.",
+  "When the user doesn't reply, keep it to just you.",
+  "Asked for a link without saying who → the anyone with the link row (inside: private).",
+]) {
+  check(`guard catches: ${bad}`, privateFallbacks(bad).length > 0);
+}
+for (const ok of [
+  "Ask who should see it, then set it with `grid_visibility` (private, grid, or link).",
+  "If the user does not answer, keep the default the plug result reports and make no `grid_visibility` call.",
+  "| \"just me\" / \"private\" | `private` | `none` | |",
+]) {
+  check(`guard allows: ${ok}`, privateFallbacks(ok).length === 0);
+}
 
 check("spaces has a trigger condition (not in default ask)",
   /do not offer.*spaces.*unless/i.test(PLAYBOOK) ||

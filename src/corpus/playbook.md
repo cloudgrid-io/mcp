@@ -26,7 +26,7 @@ Operating rules:
    | "public, findable on Google" | `grid` | `public` | |
    | "only these spaces" (+ names) | `spaces` | `none` | `spaces: [<slugs>]` |
 
-   **When the user does not answer** (or says "whatever you think"): keep the default the plug result reports, make no `grid_visibility` call, and say who can open it in the words the result gives. Asked for a link without saying who → the "anyone with the link" row.
+   **When the user does not answer** (or says "whatever you think"): keep the default the plug result reports, make no `grid_visibility` call, and say who can open it in the words the result gives. Asked for a link without saying who → keep `inside` as the plug result reports it and add only the link: `grid_visibility` with that `inside` and `outside: link`. Never narrow `inside` on your own.
 
    On a re-plug/edit of an existing entity, leave its current visibility as-is unless the user asks to change it.
 6. Brainstorm first (lightly) for a real app, then minimize questions. For a substantial runtime app, take ONE lightweight beat before generating/plugging: confirm the goal + 3-5 core features in a sentence, check for a matching template/recipe (capability-map), and infer the data/runtime needs and STATE them ("I'll add a database so entries are saved"). Keep it to a line or two; never ask a non-technical user infra questions they can't answer. A simple single page skips this and builds immediately. Otherwise use sensible defaults and build; don't front-load setup questions.
