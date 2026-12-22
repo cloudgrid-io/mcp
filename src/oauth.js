@@ -169,13 +169,20 @@ function signedPayload(canonical, clientName) {
   return JSON.stringify({ redirect_uris: JSON.parse(canonical), client_name: clientName });
 }
 
-// A registered client_name is bounded and stripped of control characters. It is
-// self-asserted by the client, so the consent step never shows it: it names the
-// tool from the redirect, or the redirect HOST, which the user can check.
+// A registered client_name is bounded and stripped of control characters and of
+// bidi and format characters (U+202A–U+202E, U+2066–U+2069, U+200B–U+200F), so
+// it cannot be visually reordered. It is self-asserted by the client, so the
+// consent step shows it only for a loopback redirect, beside the host; otherwise
+// it names the tool from the redirect, or the redirect HOST, which the user can check.
 const MAX_CLIENT_NAME_LENGTH = 80;
 function cleanClientName(name) {
   if (typeof name !== "string") return "";
-  return name.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, MAX_CLIENT_NAME_LENGTH);
+  return name
+    .replace(/[\u0000-\u001f\u007f]/g, " ")
+    .replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, MAX_CLIENT_NAME_LENGTH);
 }
 
 // --- Redirect URI rules -------------------------------------------------------
@@ -261,14 +268,21 @@ function isAllowedRedirect(uri) {
 // The tool is named from the redirect the client registered: an exact https
 // host of one of the AI tools that use this server, or a desktop app scheme.
 // A loopback redirect (Claude Code and other local clients) keeps its
-// registered client_name, as before mcp#544: the client runs on the user's own
-// machine. Any other redirect never shows the self-asserted client_name; the
-// page says "An app at <host>".
+// registered client_name, and the signed-in body names it "on this computer"
+// with its host (founder decision on mcp#545, option (a)). Any other redirect
+// never shows the self-asserted client_name; the page says "An app at <host>".
 const KNOWN_CLIENT_HOSTS = new Map([
   ["claude.ai", "Claude"],
   ["claude.com", "Claude"],
   ["chatgpt.com", "ChatGPT"],
 ]);
+export function isLoopbackRedirect(redirectUri) {
+  try {
+    return LOOPBACK_HOSTS.has(new URL(String(redirectUri)).hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
 export function toolNameForRedirect(redirectUri, clientName = "") {
   const app = nativeAppFor(redirectUri);
   if (app) return app;
@@ -443,15 +457,18 @@ const CONSENT_ABILITIES = [
   "Change who can see them",
 ];
 
-function interstitialHtml({ sid, loginUrl, toolName = "", redirectHost, redirectApp = "", signedInAs = null, formToken = "" }) {
+function interstitialHtml({ sid, loginUrl, toolName = "", redirectHost, redirectApp = "", redirectLoopback = false, signedInAs = null, formToken = "" }) {
   const tool = escapeHtml(toolName);
   const returnTo = escapeHtml(redirectApp || redirectHost);
   let title;
   let inner;
   if (signedInAs) {
     title = toolName ? `Allow ${toolName} to use Cloudgrid?` : "Allow an app to use Cloudgrid?";
+    const who = toolName && redirectLoopback
+      ? `${tool} on this computer (<span class="who">${escapeHtml(redirectHost)}</span>)`
+      : tool;
     const body = toolName
-      ? `${tool} is asking to use your Cloudgrid account. It will be able to:`
+      ? `${who} is asking to use your Cloudgrid account. It will be able to:`
       : `An app at <span class="who">${escapeHtml(redirectHost)}</span> is asking to use your Cloudgrid account. Allow it only if you started this. It will be able to:`;
     const hidden =
       `<input type="hidden" name="sid" value="${escapeHtml(sid)}">` +
@@ -791,6 +808,7 @@ export function mountOAuth(app, opts) {
         toolName: toolNameForRedirect(redirect_uri, client.client_name),
         redirectHost: new URL(String(redirect_uri)).host,
         redirectApp: nativeAppFor(redirect_uri),
+        redirectLoopback: isLoopbackRedirect(redirect_uri),
         signedInAs: signedIn?.email ?? null,
         formToken,
       }),
@@ -838,7 +856,7 @@ export function mountOAuth(app, opts) {
     // Both headers are required (the platform cookie policy): current
     // browsers send them on a same-origin form POST.
     if (site !== "same-origin" || origin !== new URL(base).origin) {
-      sendOAuthError(res, "This approval must come from the CloudGrid connect page.", 403);
+      sendOAuthError(res, "This approval must come from the Cloudgrid connect page.", 403);
       return null;
     }
     const sid = String(req.body?.sid ?? "");

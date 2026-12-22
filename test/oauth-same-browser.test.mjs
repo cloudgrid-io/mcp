@@ -78,12 +78,12 @@ async function register(redirect = REDIRECT, name = "Claude") {
 
 // Open /oauth/authorize as a browser holding `cookies` (the CloudGrid session,
 // if any). Returns the page, its sid and form token, and this browser's binding cookie.
-async function openAuthorize({ session = null, redirect = REDIRECT, name = "Claude" } = {}) {
+async function openAuthorize({ session = null, redirect = REDIRECT, name = "Claude", state = "st" } = {}) {
   const client_id = await register(redirect, name);
   const verifier = b64url(randomBytes(32));
   const challenge = b64url(createHash("sha256").update(verifier).digest());
   const res = await fetch(
-    `${BASE}/oauth/authorize?response_type=code&client_id=${encodeURIComponent(client_id)}&redirect_uri=${encodeURIComponent(redirect)}&code_challenge=${challenge}&code_challenge_method=S256&state=st`,
+    `${BASE}/oauth/authorize?response_type=code&client_id=${encodeURIComponent(client_id)}&redirect_uri=${encodeURIComponent(redirect)}&code_challenge=${challenge}&code_challenge_method=S256&state=${encodeURIComponent(state)}`,
     { headers: session ? { Cookie: `cloudgrid_session=${session}` } : {} },
   );
   const html = await res.text();
@@ -422,15 +422,17 @@ test("Deny goes only to the registered redirect", async () => {
   assert.doesNotMatch(await res.text(), /form_token/);
 });
 
-test("a loopback redirect keeps the client's own name, as before (Claude Code)", async () => {
+test("a loopback redirect keeps the client's own name, on this computer with its host (Claude Code)", async () => {
   const session = platformJwt("loopback");
   valid.add(session);
   const redirect = "http://localhost:43210/callback";
   const a = await openAuthorize({ session, redirect, name: "Claude Code" });
   assert.match(a.html, /<h1>Allow Claude Code to use Cloudgrid\?<\/h1>/);
-  assert.match(a.html, /<p class="body">Claude Code is asking to use your Cloudgrid account\. It will be able to:<\/p>/);
+  assert.match(a.html, /<p class="body">Claude Code on this computer \(<span class="who">localhost:43210<\/span>\) is asking to use your Cloudgrid account\. It will be able to:<\/p>/);
   assert.match(a.html, /<p class="foot">You'll go back to localhost:43210\. Didn't start this\? Choose Deny\.<\/p>/);
   assert.doesNotMatch(a.html, /An app at/);
+  const ip = await openAuthorize({ session, redirect: "http://127.0.0.1:43210/callback", name: "Claude Code" });
+  assert.match(ip.html, /<p class="body">Claude Code on this computer \(<span class="who">127\.0\.0\.1:43210<\/span>\) is asking/);
   const out = await openAuthorize({ redirect: "http://127.0.0.1:43210/callback", name: "Claude Code" });
   assert.match(out.html, /<h1>Connect Claude Code to Cloudgrid<\/h1>/);
   // Without a registered name, a loopback client is an app at its host.
@@ -440,4 +442,48 @@ test("a loopback redirect keeps the client's own name, as before (Claude Code)",
   const hostile = await openAuthorize({ session, redirect, name: `<img src=x onerror=alert(1)>` });
   assert.ok(!hostile.html.includes("<img src=x"));
   assert.match(hostile.html, /<h1>Allow &lt;img src=x onerror=alert\(1\)&gt; to use Cloudgrid\?<\/h1>/);
+});
+
+test("a known tool and an unknown https host never say \"on this computer\"", async () => {
+  const session = platformJwt("not-loopback");
+  valid.add(session);
+  for (const redirect of [REDIRECT, "https://chatgpt.com/connector_platform_oauth_redirect", "https://agent.example.dev/cb", "cursor://anysphere.cursor-retrieval/oauth/user-cloudgrid/callback"]) {
+    const a = await openAuthorize({ session, redirect, name: "Claude Code" });
+    assert.doesNotMatch(a.html, /on this computer/, redirect);
+  }
+});
+
+test("bidi and format characters are stripped from a client's own name", async () => {
+  const session = platformJwt("bidi");
+  valid.add(session);
+  const redirect = "http://localhost:43211/callback";
+  const a = await openAuthorize({ session, redirect, name: "Claude\u202ecod\u200be\u2066 Co\u200fde\u2069\u202a" });
+  assert.match(a.html, /<h1>Allow Claudecode Code to use Cloudgrid\?<\/h1>/);
+  assert.ok(!/[\u200b-\u200f\u202a-\u202e\u2066-\u2069]/.test(a.html), "no bidi or format characters on the page");
+  // A name made only of them is no name: the page names the host.
+  const empty = await openAuthorize({ session, redirect, name: "\u202e\u200b" });
+  assert.match(empty.html, /An app at <span class="who">localhost:43211<\/span> is asking/);
+});
+
+test("Deny appends to a registered redirect that already has a query string", async () => {
+  const session = platformJwt("deny-query");
+  valid.add(session);
+  const redirect = "https://agent.example.dev/cb?install=7";
+  const a = await openAuthorize({ session, redirect, name: "x" });
+  const r = await consentPost("deny", { Cookie: `${a.bind}; cloudgrid_session=${session}`, ...SAME }, { sid: a.sid, form_token: a.formToken });
+  assert.equal(r.status, 302);
+  assert.equal(r.headers.get("location"), `${redirect}&error=access_denied&state=st`);
+});
+
+test("Deny percent-encodes the state", async () => {
+  const session = platformJwt("deny-state");
+  valid.add(session);
+  const state = "a b&code=x/é#";
+  const a = await openAuthorize({ session, state });
+  const r = await consentPost("deny", { Cookie: `${a.bind}; cloudgrid_session=${session}`, ...SAME }, { sid: a.sid, form_token: a.formToken });
+  assert.equal(r.status, 302);
+  assert.equal(r.headers.get("location"), `${REDIRECT}?error=access_denied&state=${encodeURIComponent(state)}`);
+  const loc = new URL(r.headers.get("location"));
+  assert.equal(loc.searchParams.get("state"), state);
+  assert.equal(loc.searchParams.has("code"), false);
 });
