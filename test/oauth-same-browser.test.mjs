@@ -234,6 +234,11 @@ test("the tool is named only for known AI-tool hosts, from the redirect", async 
   assert.equal(toolNameForRedirect("https://chatgpt.com/connector_platform_oauth_redirect"), "ChatGPT");
   assert.equal(toolNameForRedirect("cursor://anysphere.cursor-retrieval/oauth/x/callback"), "Cursor");
   assert.equal(toolNameForRedirect("http://127.0.0.1:3333/cb"), "");
+  assert.equal(toolNameForRedirect("http://127.0.0.1:3333/cb", "Claude Code"), "Claude Code");
+  assert.equal(toolNameForRedirect("http://localhost:9/cb", "Local"), "Local");
+  assert.equal(toolNameForRedirect("http://[::1]:9/cb", "Local"), "Local");
+  assert.equal(toolNameForRedirect("https://agent.example.dev/cb", "Claude"), "", "no client_name for another host");
+  assert.equal(toolNameForRedirect("https://claude.ai/cb", "Something else"), "Claude", "a known host is named from the host");
   assert.equal(toolNameForRedirect("http://claude.ai/cb"), "");
   assert.equal(toolNameForRedirect("https://claude.ai.evil.example/cb"), "");
   const session = platformJwt("lookalike");
@@ -415,4 +420,24 @@ test("Deny goes only to the registered redirect", async () => {
   assert.equal(res.status, 400);
   assert.equal(res.headers.get("location"), null);
   assert.doesNotMatch(await res.text(), /form_token/);
+});
+
+test("a loopback redirect keeps the client's own name, as before (Claude Code)", async () => {
+  const session = platformJwt("loopback");
+  valid.add(session);
+  const redirect = "http://localhost:43210/callback";
+  const a = await openAuthorize({ session, redirect, name: "Claude Code" });
+  assert.match(a.html, /<h1>Allow Claude Code to use Cloudgrid\?<\/h1>/);
+  assert.match(a.html, /<p class="body">Claude Code is asking to use your Cloudgrid account\. It will be able to:<\/p>/);
+  assert.match(a.html, /<p class="foot">You'll go back to localhost:43210\. Didn't start this\? Choose Deny\.<\/p>/);
+  assert.doesNotMatch(a.html, /An app at/);
+  const out = await openAuthorize({ redirect: "http://127.0.0.1:43210/callback", name: "Claude Code" });
+  assert.match(out.html, /<h1>Connect Claude Code to Cloudgrid<\/h1>/);
+  // Without a registered name, a loopback client is an app at its host.
+  const unnamed = await openAuthorize({ session, redirect, name: "" });
+  assert.match(unnamed.html, /An app at <span class="who">localhost:43210<\/span> is asking/);
+  // The name is still escaped.
+  const hostile = await openAuthorize({ session, redirect, name: `<img src=x onerror=alert(1)>` });
+  assert.ok(!hostile.html.includes("<img src=x"));
+  assert.match(hostile.html, /<h1>Allow &lt;img src=x onerror=alert\(1\)&gt; to use Cloudgrid\?<\/h1>/);
 });

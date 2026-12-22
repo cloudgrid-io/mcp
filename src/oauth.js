@@ -258,20 +258,23 @@ function isAllowedRedirect(uri) {
 }
 
 // --- Who the consent page names (#5785, mcp#544) -------------------------------
-// A registered client_name is self-asserted, so the page never shows it. The
-// tool is named from the redirect the client registered: an exact https host of
-// one of the AI tools that use this server, or a desktop app scheme. For any
-// other redirect the page says "An app at <host>".
+// The tool is named from the redirect the client registered: an exact https
+// host of one of the AI tools that use this server, or a desktop app scheme.
+// A loopback redirect (Claude Code and other local clients) keeps its
+// registered client_name, as before mcp#544: the client runs on the user's own
+// machine. Any other redirect never shows the self-asserted client_name; the
+// page says "An app at <host>".
 const KNOWN_CLIENT_HOSTS = new Map([
   ["claude.ai", "Claude"],
   ["claude.com", "Claude"],
   ["chatgpt.com", "ChatGPT"],
 ]);
-export function toolNameForRedirect(redirectUri) {
+export function toolNameForRedirect(redirectUri, clientName = "") {
   const app = nativeAppFor(redirectUri);
   if (app) return app;
   try {
     const u = new URL(String(redirectUri));
+    if (LOOPBACK_HOSTS.has(u.hostname.toLowerCase())) return clientName || "";
     if (u.protocol !== "https:") return "";
     return KNOWN_CLIENT_HOSTS.get(u.hostname.toLowerCase()) ?? "";
   } catch {
@@ -785,7 +788,7 @@ export function mountOAuth(app, opts) {
       interstitialHtml({
         sid,
         loginUrl: buildLoginUrl(login.userCode, aiToolForRedirect(redirect_uri)),
-        toolName: toolNameForRedirect(redirect_uri),
+        toolName: toolNameForRedirect(redirect_uri, client.client_name),
         redirectHost: new URL(String(redirect_uri)).host,
         redirectApp: nativeAppFor(redirect_uri),
         signedInAs: signedIn?.email ?? null,
