@@ -466,9 +466,9 @@ function interstitialHtml({ sid, loginUrl, toolName = "", redirectHost, redirect
       <p class="status" id="st" hidden>Waiting for sign-in. Finish it in this browser.</p>
       <p class="foot">You'll go back to ${returnTo}. Didn't start this? Choose Deny.</p>`;
   } else {
-    const who = toolName ? tool : "an app";
+    const backTo = toolName ? tool : "the app";
     title = `Connect ${toolName || "an app"} to Cloudgrid`;
-    inner = `<p class="body">Sign in to Cloudgrid first. You'll come back here to allow ${who}.</p>
+    inner = `<p class="body">Sign in to Cloudgrid first. Then you'll go back to ${backTo}.</p>
       <div class="choices"><a class="btn" id="go" href="${escapeHtml(loginUrl)}" target="_blank" rel="noopener noreferrer">Continue to sign in</a></div>
       <p class="status" id="st" hidden>Waiting for sign-in. Finish it in this browser.</p>
       <p class="foot">Didn't start this? Close this page.</p>`;

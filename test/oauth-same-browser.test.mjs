@@ -343,7 +343,7 @@ test("the signed-in email is escaped", async () => {
 test("signed out: Continue to sign in, no Allow or Deny", async () => {
   const a = await openAuthorize();
   assert.match(a.html, /<h1>Connect Claude to Cloudgrid<\/h1>/);
-  assert.match(a.html, /Sign in to Cloudgrid first\. You'll come back here to allow Claude\./);
+  assert.match(a.html, /Sign in to Cloudgrid first\. Then you'll go back to Claude\./);
   assert.match(a.html, />Continue to sign in<\/a>/);
   assert.match(a.html, /Didn't start this\? Close this page\./);
   assert.doesNotMatch(a.html, /authorize\/(approve|deny)/);

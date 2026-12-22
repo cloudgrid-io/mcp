@@ -184,7 +184,7 @@ test("for a desktop scheme redirect the consent step names the app, not a host",
   const { res, text } = await authorize(body.client_id, CURSOR_CALLBACK);
   assert.equal(res.status, 200);
   assert.match(text, /<h1>Connect Cursor to Cloudgrid<\/h1>/);
-  assert.match(text, /<p class="body">Sign in to Cloudgrid first\. You'll come back here to allow Cursor\.<\/p>/);
+  assert.match(text, /<p class="body">Sign in to Cloudgrid first\. Then you'll go back to Cursor\.<\/p>/);
   assert.doesNotMatch(text, /Something else/);
   assert.doesNotMatch(text, /anysphere\.cursor-retrieval/);
   // The page's own redirect check accepts the scheme it was given.
@@ -199,7 +199,7 @@ test("signed out, the consent step names the tool from the redirect, not the cli
   assert.equal(res.status, 200);
   assert.match(text, /<title>Connect Claude to Cloudgrid<\/title>/);
   assert.match(text, /<h1>Connect Claude to Cloudgrid<\/h1>/);
-  assert.match(text, /<p class="body">Sign in to Cloudgrid first\. You'll come back here to allow Claude\.<\/p>/);
+  assert.match(text, /<p class="body">Sign in to Cloudgrid first\. Then you'll go back to Claude\.<\/p>/);
   assert.match(text, /<a class="btn" id="go" href="[^"]+" target="_blank" rel="noopener noreferrer">Continue to sign in<\/a>/);
   assert.match(text, /<p class="foot">Didn't start this\? Close this page\.<\/p>/);
   assert.doesNotMatch(text, /Something else/);
@@ -218,7 +218,7 @@ test("signed out, an unknown host is an app, whatever the client calls itself", 
   const { body } = await register({ redirect_uris: [cb], client_name: "Claude" });
   const { text } = await authorize(body.client_id, cb);
   assert.match(text, /<h1>Connect an app to Cloudgrid<\/h1>/);
-  assert.match(text, /You'll come back here to allow an app\./);
+  assert.match(text, /Sign in to Cloudgrid first\. Then you'll go back to the app\./);
   assert.doesNotMatch(text, /Claude/);
 });
 
