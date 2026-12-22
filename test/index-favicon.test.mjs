@@ -132,7 +132,7 @@ try {
   });
   const inter = await fetch(`${AUTH_BASE}/oauth/authorize?${q}`);
   const interHtml = await inter.text();
-  check("interstitial renders", inter.status === 200 && interHtml.includes("Connect CloudGrid"));
+  check("interstitial renders", inter.status === 200 && interHtml.includes("Connect an app to Cloudgrid"));
   check(
     "interstitial declares the PNG icon",
     /<link rel="icon" type="image\/png" href="\/favicon\.png">/.test(interHtml),

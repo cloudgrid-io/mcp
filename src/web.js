@@ -325,6 +325,7 @@ mountOpenAiChallenge(app, process.env.MCP_OPENAI_APPS_CHALLENGE);
 app.post("/oauth/register", limit.register);
 app.get("/oauth/authorize", limit.authorize);
 app.post("/oauth/authorize/approve", limit.authorize);
+app.post("/oauth/authorize/deny", limit.authorize);
 app.post("/oauth/token", limit.token);
 app.get("/oauth/authorize/poll", limit.poll);
 
