@@ -14,7 +14,7 @@
 //
 // Run: node test/served-text-policy.test.mjs
 import { readFileSync, readdirSync } from "node:fs";
-import { registerTools } from "../src/tools.js";
+import { registerTools, secretBlockMessage } from "../src/tools.js";
 import { INSTRUCTIONS_WEB, INSTRUCTIONS_LOCAL, ORIENTATION, fetchCorpus, listWorkflows } from "../src/playbook.js";
 
 let failures = 0;
@@ -347,8 +347,9 @@ check("playbook doc: both 429 limit codes are reported, with no change of path o
 check("playbook doc: gateway customer keys are embeddings only; chat, generate and vision keys are not implied",
   /only operation where customer credentials go through the gateway/.test(PLAYBOOK_DOC) &&
   /gateway customer keys are not available for these operations/.test(PLAYBOOK_DOC));
-check("playbook doc: the grid-wide embeddings setting needs explicit approval from an authorized grid admin",
-  /explain that impact and get explicit approval from an authorized grid admin before changing it/.test(PLAYBOOK_DOC));
+check("playbook doc: the grid's own embeddings key is grid-wide, admin-only and not self-service; an agent never changes it",
+  /only a grid admin can change it/.test(PLAYBOOK_DOC) && /not self-service today/.test(PLAYBOOK_DOC) &&
+  /an agent does not configure it/.test(PLAYBOOK_DOC) && /Never change grid-wide settings/.test(PLAYBOOK_DOC));
 check("playbook doc: the response categories stay distinct",
   /BYO_KEY_MISSING/.test(PLAYBOOK_DOC) && /MISSING_IDENTITY/.test(PLAYBOOK_DOC) &&
   /RATE_LIMITED/.test(PLAYBOOK_DOC) && /AI_UNAVAILABLE/.test(PLAYBOOK_DOC));
@@ -370,6 +371,47 @@ for (const [name, text] of [
   // The recipe ships with a later SDK release: point at it without promising it is there now.
   check(`${name} points at the selection recipe without promising it is installed`,
     /grid recipes ai-integration-selection`?(, in SDK releases that include it| \(newer SDKs\))/.test(text));
+}
+
+// The hosted instructions name all six selection criteria (revision 2).
+check("INSTRUCTIONS_WEB names the six selection criteria",
+  /whole combination \(language, operation, provider, model, credential mode, configuration and authorization\)/.test(INSTRUCTIONS_WEB));
+
+// The plug-time key block (grid_plug refuses a page or file holding a key
+// shape) is served text too: it follows the same selection rule, carries no
+// banned AI phrase, and does not say runtime apps need the local edition.
+{
+  const msg = secretBlockMessage("an OpenAI API key", "inline `html`");
+  const hits = BANNED_AI_PHRASES.filter((re) => re.test(msg)).map(String);
+  check("secret block message carries no banned AI phrase", hits.length === 0, hits.join("; "));
+  check("secret block message does not say the hosted edition cannot build runtime apps",
+    contradictionHits(msg).length === 0 && !/local edition/.test(msg));
+  check("secret block message: managed AI where available, gateway customer keys for OpenAI embeddings only, grid-wide, with admin approval",
+    /managed AI \(needs: \{ ai: true \}, no key\) where available/.test(msg) &&
+    /only for OpenAI embeddings \(grid-wide, with a grid admin's approval\)/.test(msg));
+  check("secret block message: otherwise a direct call where permitted, key in a grid secret, never in code",
+    /call the provider directly where permitted, with the key in a grid secret/.test(msg) && /never in code/.test(msg));
+  clean("secret block message", msg);
+}
+
+// Revision 3: the grid AI provider route is not a public contract, so no
+// served text names it, its request body or its `byo` / `key_ref` fields.
+{
+  const surfaces = [
+    ["INSTRUCTIONS_WEB", INSTRUCTIONS_WEB],
+    ["INSTRUCTIONS_LOCAL", INSTRUCTIONS_LOCAL],
+    ["ORIENTATION", ORIENTATION],
+    ["playbook doc", PLAYBOOK_DOC],
+    ["secret block message", secretBlockMessage("an OpenAI API key", "inline `html`")],
+  ];
+  for (const doc of ["capability-map", "cloudgrid-yaml"]) surfaces.push([`corpus doc ${doc}`, fetchCorpus("doc", doc) || ""]);
+  for (const f of readdirSync(wfDir).filter((n) => n.endsWith(".md")).sort()) {
+    surfaces.push([`workflow ${f}`, readFileSync(new URL(f, wfDir), "utf-8")]);
+  }
+  for (const [name, text] of surfaces) {
+    check(`${name} does not name the service-providers route or its fields`,
+      !/service-providers/.test(text) && !/`byo`/.test(text) && !/key_ref/.test(text));
+  }
 }
 
 // ── 4. grid_start's live text, both editions ────────────────────────────────

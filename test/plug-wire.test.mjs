@@ -541,6 +541,23 @@ try {
       blocked !== null && calls.length === before);
     check("secret block names the key type and the fix (needs ai / grid secrets)",
       /OpenRouter/.test(blocked ?? "") && /needs: \{ ai: true \}|grid secrets/.test(blocked ?? ""));
+    // The block's shape is unchanged: a thrown Error whose message opens with
+    // the same "Blocked: the <where> contains what looks like <label>." line and
+    // keeps the remove-and-rotate instruction; only the AI guidance after it
+    // was corrected (cloudgrid#8024).
+    let blockedErr = null;
+    try {
+      await runPlug(secretCtx, { html: `<script>const KEY = "${fakeKey}";</script>`, grid: "acme" });
+    } catch (e) {
+      blockedErr = e;
+    }
+    check("secret block is still thrown as an Error (same response shape)", blockedErr instanceof Error);
+    check("secret block keeps its opening line and the remove-and-rotate instruction",
+      (blockedErr?.message ?? "").startsWith("Blocked: the inline `html` contains what looks like an OpenRouter API key. ") &&
+      /Remove the key, and if it was ever live, tell the user to rotate it\./.test(blockedErr?.message ?? ""));
+    check("secret block AI guidance is the corrected text (no 'gives it the managed AI gateway', no local-edition-only claim)",
+      !/gives it CloudGrid's managed AI gateway|other keys go in|build on the local edition/.test(blockedErr?.message ?? "") &&
+      /only for OpenAI embeddings/.test(blockedErr?.message ?? ""));
 
     let blocked2 = null;
     try {
