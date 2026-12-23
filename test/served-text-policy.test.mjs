@@ -332,7 +332,13 @@ for (const [name, text] of [
   check(`${name} is gateway-first by supported combination`,
     /prefer the (Cloudgrid )?gateway[\s\S]{0,140}?(if|when|where) it supports the whole combination/.test(text));
   check(`${name} says gateway customer keys are OpenAI embeddings only, grid-wide, with grid admin approval`,
-    /OpenAI embeddings only/.test(text) && /grid-wide/.test(text) && /explicit (grid admin )?approval/.test(text));
+    /OpenAI embeddings only/.test(text) && /grid-wide/.test(text) &&
+    (name === "playbook doc" ? /explicit (grid admin )?approval/.test(text) : /grid admin approval/.test(text)));
+  if (name !== "playbook doc") {
+    // Short surfaces: the grid's embeddings key is not self-service, and the agent never sets it.
+    check(`${name} says a gateway customer key is not self-service and the agent never configures or changes it`,
+      /grid admin approval \(not self-service; never configure or change it yourself\)/.test(text));
+  }
   check(`${name} offers a direct integration only where permitted, outside Cloudgrid AI metering`,
     /direct provider (call|integration) where permitted/.test(text) && /Cloudgrid AI (token )?metering/.test(text) ||
     /direct provider (call|integration) where permitted/.test(text) && /playbook doc|rule 13b/.test(text));
