@@ -276,8 +276,9 @@ for (const [name, text] of [
 ]) {
   check(`${name} names the runtime SDK package`, /@cloudgrid-io\/runtime/.test(text));
   check(`${name} names the SDK's recipe index`, /\bgrid recipes\b/.test(text) && /recipes\/INDEX\.md/.test(text));
-  check(`${name} says needs.ai gates nothing (the gateway reaches every service)`,
-    /every service/.test(text) && /records that the app uses (AI|it)/.test(text));
+  check(`${name} says needs.ai only records use, and does not say every service or app gets AI`,
+    /records that the app uses (AI|it)/.test(text) && !/every service/.test(text) &&
+    !/AI gateway (that needs|with) no API key/.test(text));
 }
 check("ORIENTATION's needs: list no longer maps ai to the gateway as if it provisioned it",
   !/ai → the AI gateway\)/.test(ORIENTATION));
@@ -291,26 +292,35 @@ check("playbook doc gives the database reachability caveat in the canonical word
 check("playbook doc publishes no egress port policy or requires: workaround",
   !/external_db/.test(PLAYBOOK_DOC) && !/\b(5432|27017|3306)\b/.test(PLAYBOOK_DOC));
 
-// The AI integration selection rule (cloudgrid#8024 addendum): managed AI needs
-// no key; a key the user gives is stored as a grid secret and the selection
-// rule decides the path; the agent says which path it chose, never drops the
-// key and never switches silently. The old wording ("needs.ai gives the app the
-// gateway ... other keys go in grid secrets") is gone from every surface.
+// The AI integration selection rule (cloudgrid#8024 addendum, revision 1):
+// managed AI needs no key but is not open to every grid, so it is suggested,
+// never forced; the user can always use their own provider key, stored as a
+// grid secret, with a direct provider call; the agent says which path it chose,
+// never drops a key and never switches keys silently. The old wording
+// ("needs.ai gives the app the gateway ... other keys go in grid secrets") is
+// gone from every surface.
 for (const [name, text] of [
   ["INSTRUCTIONS_WEB", INSTRUCTIONS_WEB],
   ["INSTRUCTIONS_LOCAL", INSTRUCTIONS_LOCAL],
   ["ORIENTATION", ORIENTATION],
   ["playbook doc", PLAYBOOK_DOC],
 ]) {
-  check(`${name} says managed AI needs no key`, /Managed AI needs no (API )?key/.test(text));
+  check(`${name} says managed AI needs no key`, /Managed AI \(no key needed\)/.test(text));
+  check(`${name} says managed AI is not open to every grid, so suggest it and do not force it`,
+    /not open to every grid/.test(text) && /suggest it, (don't|never) force it/.test(text));
+  check(`${name} says the user can always use their own provider key`,
+    /can always use their own provider key/.test(text) && /call the provider directly/.test(text));
   check(`${name} stores a user's provider key as a grid secret`, /provider key[^.]*grid secret/.test(text));
   check(`${name} follows the AI integration selection rule`, /AI integration selection rule/.test(text));
   check(`${name} says to name the chosen path`, /[Ss]ay which path you chose/.test(text));
-  check(`${name} never drops the key or switches silently`,
-    /never drop the key/.test(text) && /switch(es)? silently to managed AI/.test(text));
+  check(`${name} never drops a key or switches keys silently`,
+    /never drop a key/.test(text) && /switch keys silently/.test(text));
   check(`${name} drops the old "gives the app the gateway" wording`, !/gives (the app|it)[^.]*AI gateway/.test(text));
   check(`${name} drops the old "other keys go in grid secrets" wording`, !/other keys go in/.test(text));
 }
+check("playbook doc: a refused managed call (429 AI_BUDGET_EXCEEDED / AI_TOKEN_CAP_EXCEEDED) leads to offering the user's own key",
+  /429 `AI_BUDGET_EXCEEDED`/.test(PLAYBOOK_DOC) && /`AI_TOKEN_CAP_EXCEEDED`/.test(PLAYBOOK_DOC) &&
+  /offer a direct integration with their own key/.test(PLAYBOOK_DOC));
 for (const [name, text] of [
   ["INSTRUCTIONS_WEB", INSTRUCTIONS_WEB],
   ["INSTRUCTIONS_LOCAL", INSTRUCTIONS_LOCAL],
