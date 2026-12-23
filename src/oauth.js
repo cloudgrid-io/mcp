@@ -24,6 +24,7 @@ import { randomUUID, createHash, createHmac, randomBytes, timingSafeEqual } from
 import { startLogin, buildLoginUrl, pollLoginOnce, decodeJwt } from "./auth.js";
 import { AUTH_SCOPE } from "./web-auth.js";
 import { logSafe } from "./web-observability.js";
+import { CLOUDGRID_WORDMARK_SVG, CONSENT_PAGE_STYLE } from "./consent-page-style.js";
 
 const CODE_TTL_MS = 5 * 60 * 1000; // authorize sessions + auth codes live 5 minutes
 
@@ -168,14 +169,20 @@ function signedPayload(canonical, clientName) {
   return JSON.stringify({ redirect_uris: JSON.parse(canonical), client_name: clientName });
 }
 
-// A registered client_name is shown on the consent step, so it is bounded and
-// stripped of control characters. It is self-asserted by the client: the consent
-// step shows the redirect HOST alongside it, and the host is what the user can
-// actually check.
+// A registered client_name is bounded and stripped of control characters and of
+// bidi and format characters (U+202A–U+202E, U+2066–U+2069, U+200B–U+200F), so
+// it cannot be visually reordered. It is self-asserted by the client, so the
+// consent step shows it only for a loopback redirect, beside the host; otherwise
+// it names the tool from the redirect, or the redirect HOST, which the user can check.
 const MAX_CLIENT_NAME_LENGTH = 80;
 function cleanClientName(name) {
   if (typeof name !== "string") return "";
-  return name.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, MAX_CLIENT_NAME_LENGTH);
+  return name
+    .replace(/[\u0000-\u001f\u007f]/g, " ")
+    .replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, MAX_CLIENT_NAME_LENGTH);
 }
 
 // --- Redirect URI rules -------------------------------------------------------
@@ -257,16 +264,33 @@ function isAllowedRedirect(uri) {
   return redirectUriProblem(String(uri)) === null;
 }
 
-// --- Who the consent page names (#5785) ----------------------------------------
-// A registered client_name is self-asserted. It is shown only when the redirect
-// host is one of the AI tools that use this server, or loopback (a local
-// client); for any other host the page says "An application at <host>".
-const KNOWN_CLIENT_HOSTS = new Set(["claude.ai", "claude.com", "chatgpt.com"]);
-export function shownClientName(clientName, redirectUri) {
-  if (!clientName) return "";
+// --- Who the consent page names (#5785, mcp#544) -------------------------------
+// The tool is named from the redirect the client registered: an exact https
+// host of one of the AI tools that use this server, or a desktop app scheme.
+// A loopback redirect (Claude Code and other local clients) keeps its
+// registered client_name, and the signed-in body names it "on this computer"
+// with its host (founder decision on mcp#545, option (a)). Any other redirect
+// never shows the self-asserted client_name; the page says "An app at <host>".
+const KNOWN_CLIENT_HOSTS = new Map([
+  ["claude.ai", "Claude"],
+  ["claude.com", "Claude"],
+  ["chatgpt.com", "ChatGPT"],
+]);
+export function isLoopbackRedirect(redirectUri) {
   try {
-    const host = new URL(String(redirectUri)).hostname.toLowerCase();
-    return KNOWN_CLIENT_HOSTS.has(host) || LOOPBACK_HOSTS.has(host) ? clientName : "";
+    return LOOPBACK_HOSTS.has(new URL(String(redirectUri)).hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+export function toolNameForRedirect(redirectUri, clientName = "") {
+  const app = nativeAppFor(redirectUri);
+  if (app) return app;
+  try {
+    const u = new URL(String(redirectUri));
+    if (LOOPBACK_HOSTS.has(u.hostname.toLowerCase())) return clientName || "";
+    if (u.protocol !== "https:") return "";
+    return KNOWN_CLIENT_HOSTS.get(u.hostname.toLowerCase()) ?? "";
   } catch {
     return "";
   }
@@ -417,51 +441,69 @@ function sendOAuthError(res, message, status = 400) {
   res.status(status).type("text/plain; charset=utf-8").send(message);
 }
 
-// The §23-voice interstitial. First a consent step naming the client and the
-// host the browser returns to; nothing starts until the user continues. Then it
-// opens the CloudGrid sign-in in a new tab and polls until it completes, and
-// returns the browser to the client app.
+// The §23-voice consent page (mcp#544, copy approved 2026-12-22). It names the
+// AI tool, or for any other redirect the host, says what the tool will be able
+// to do, and names the host the browser returns to. Nothing starts until the
+// user acts.
+//   Signed in to Cloudgrid in this browser: Allow (POST /oauth/authorize/approve)
+//     or Deny (POST /oauth/authorize/deny), both carrying the form token.
+//   Signed out: "Continue to sign in" opens the Cloudgrid sign-in in a new tab;
+//     the page polls until it completes and returns the browser to the client.
 // For a private-use scheme redirect, `redirectApp` names the desktop app that
-// handles the scheme; it replaces both the client name and the host.
-function interstitialHtml({ sid, loginUrl, clientName, redirectHost, redirectApp = "", signedInAs = null, formToken = "" }) {
-  const approve = signedInAs
-    ? `<p>Signed in to CloudGrid as <strong>${escapeHtml(signedInAs)}</strong>.</p>
-  <form method="post" action="/oauth/authorize/approve">
-    <input type="hidden" name="sid" value="${escapeHtml(sid)}">
-    <input type="hidden" name="form_token" value="${escapeHtml(formToken)}">
-    <button class="btn" type="submit">Allow</button>
-  </form>
-  <p class="status"><a id="go" href="${escapeHtml(loginUrl)}" target="_blank" rel="noopener noreferrer">Use a different account</a></p>`
-    : `<a class="btn" id="go" href="${escapeHtml(loginUrl)}" target="_blank" rel="noopener noreferrer">Continue to sign in</a>`;
-  const returnTo = redirectApp || redirectHost;
-  const who = redirectApp
-    ? `<strong>${escapeHtml(redirectApp)}</strong>`
-    : clientName
-      ? `<strong>${escapeHtml(clientName)}</strong> (<strong>${escapeHtml(redirectHost)}</strong>)`
-      : `An application at <strong>${escapeHtml(redirectHost)}</strong>`;
+// handles the scheme; it replaces the host. Every dynamic value is escaped.
+const CONSENT_ABILITIES = [
+  "Plug apps and pages to your grids",
+  "Update or delete them when you ask",
+  "Change who can see them",
+];
+
+function interstitialHtml({ sid, loginUrl, toolName = "", redirectHost, redirectApp = "", redirectLoopback = false, signedInAs = null, formToken = "" }) {
+  const tool = escapeHtml(toolName);
+  const returnTo = escapeHtml(redirectApp || redirectHost);
+  let title;
+  let inner;
+  if (signedInAs) {
+    title = toolName ? `Allow ${toolName} to use Cloudgrid?` : "Allow an app to use Cloudgrid?";
+    const who = toolName && redirectLoopback
+      ? `${tool} on this computer (<span class="who">${escapeHtml(redirectHost)}</span>)`
+      : tool;
+    const body = toolName
+      ? `${who} is asking to use your Cloudgrid account. It will be able to:`
+      : `An app at <span class="who">${escapeHtml(redirectHost)}</span> is asking to use your Cloudgrid account. Allow it only if you started this. It will be able to:`;
+    const hidden =
+      `<input type="hidden" name="sid" value="${escapeHtml(sid)}">` +
+      `<input type="hidden" name="form_token" value="${escapeHtml(formToken)}">`;
+    inner = `<p class="body">${body}</p>
+      <ul class="can">${CONSENT_ABILITIES.map((a) => `<li>${a}</li>`).join("")}</ul>
+      <div class="acct"><span>Signed in as <span class="who">${escapeHtml(signedInAs)}</span></span><a id="go" href="${escapeHtml(loginUrl)}" target="_blank" rel="noopener noreferrer">Use a different account</a></div>
+      <div class="choices">
+        <form method="post" action="/oauth/authorize/approve">${hidden}<button class="btn" type="submit">Allow</button></form>
+        <form method="post" action="/oauth/authorize/deny">${hidden}<button class="btn deny" type="submit">Deny</button></form>
+      </div>
+      <p class="status" id="st" hidden>Waiting for sign-in. Finish it in this browser.</p>
+      <p class="foot">You'll go back to ${returnTo}. Didn't start this? Choose Deny.</p>`;
+  } else {
+    const backTo = toolName ? tool : "the app";
+    title = `Connect ${toolName || "an app"} to Cloudgrid`;
+    inner = `<p class="body">Sign in to Cloudgrid first. Then you'll go back to ${backTo}.</p>
+      <div class="choices"><a class="btn" id="go" href="${escapeHtml(loginUrl)}" target="_blank" rel="noopener noreferrer">Continue to sign in</a></div>
+      <p class="status" id="st" hidden>Waiting for sign-in. Finish it in this browser.</p>
+      <p class="foot">Didn't start this? Close this page.</p>`;
+  }
   return `<!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="${OAUTH_REFERRER_POLICY}">
-<title>Connect CloudGrid</title>
+<meta name="color-scheme" content="light dark">
+<title>${escapeHtml(title)}</title>
 <link rel="icon" type="image/png" href="/favicon.png">
-<style>
-  body { margin:0; min-height:100vh; display:grid; place-items:center;
-         font-family: Inter, system-ui, sans-serif; background:#0d0d0f; color:#fafafa; }
-  main { max-width:420px; padding:2.5rem; text-align:center; }
-  p.host { margin-top:1rem; font-size:.95rem; }
-  a.btn, button.btn { display:inline-block; margin-top:1.25rem; padding:.75rem 1.5rem; border-radius:8px; border:0;
-          background:#fafafa; color:#0d0d0f; text-decoration:none; font-weight:600; font-size:1rem; cursor:pointer; }
-  a { color:#fafafa; }
-  p.status { margin-top:1.5rem; font-size:.9rem; opacity:.7; }
-  [hidden] { display:none !important; }
-</style></head>
+<style>${CONSENT_PAGE_STYLE}</style></head>
 <body><main>
-  <h1>Connect CloudGrid</h1>
-  <p id="consent">${who} wants to connect to your CloudGrid account.</p>
-  <p class="host">After sign-in you will be returned to <strong>${escapeHtml(returnTo)}</strong>. If you did not start this, close this page.</p>
-  ${approve}
-  <p class="status" id="st" hidden>Waiting for sign-in. Finish it in this browser.</p>
+  <div class="card">
+    ${CLOUDGRID_WORDMARK_SVG}
+    <h1>${escapeHtml(title)}</h1>
+      ${inner}
+  </div>
 </main>
 <script>
   const POLL_URL = ${scriptJson(`/oauth/authorize/poll?sid=${sid}`)};
@@ -763,9 +805,10 @@ export function mountOAuth(app, opts) {
       interstitialHtml({
         sid,
         loginUrl: buildLoginUrl(login.userCode, aiToolForRedirect(redirect_uri)),
-        clientName: shownClientName(client.client_name, redirect_uri),
+        toolName: toolNameForRedirect(redirect_uri, client.client_name),
         redirectHost: new URL(String(redirect_uri)).host,
         redirectApp: nativeAppFor(redirect_uri),
+        redirectLoopback: isLoopbackRedirect(redirect_uri),
         signedInAs: signedIn?.email ?? null,
         formToken,
       }),
@@ -803,25 +846,34 @@ export function mountOAuth(app, opts) {
     return `${sess.redirect_uri}${sep}code=${encodeURIComponent(code)}${sess.state ? `&state=${encodeURIComponent(sess.state)}` : ""}`;
   }
 
-  // One-click Allow for a browser already signed in to CloudGrid. Same-origin
-  // form POST only: the binding cookie, the per-session form token, a
-  // same-origin Fetch Metadata / Origin, and a CloudGrid session the API accepts.
-  app.post("/oauth/authorize/approve", async (req, res) => {
+  // The authorize session a consent form POST (Allow or Deny) is for, or null
+  // after refusing it. Same-origin form POST only: a same-origin Fetch Metadata
+  // and Origin, the binding cookie, and the per-session form token.
+  function consentFormSession(req, res) {
     const base = baseFor(req);
     const site = req.headers["sec-fetch-site"];
     const origin = req.headers.origin;
     // Both headers are required (the platform cookie policy): current
     // browsers send them on a same-origin form POST.
     if (site !== "same-origin" || origin !== new URL(base).origin) {
-      sendOAuthError(res, "This approval must come from the CloudGrid connect page.", 403);
-      return;
+      sendOAuthError(res, "This approval must come from the Cloudgrid connect page.", 403);
+      return null;
     }
     const sid = String(req.body?.sid ?? "");
     const sess = boundSession(req, sid);
     if (!sess || !sameSecret(String(req.body?.form_token ?? ""), sess.formToken)) {
       sendOAuthError(res, "This connection request has expired or was opened in another browser. Close this page and connect again.");
-      return;
+      return null;
     }
+    return { sid, sess };
+  }
+
+  // One-click Allow for a browser already signed in to CloudGrid: the consent
+  // form checks above, and a CloudGrid session the API accepts.
+  app.post("/oauth/authorize/approve", async (req, res) => {
+    const found = consentFormSession(req, res);
+    if (!found) return;
+    const { sid, sess } = found;
     // The session the approval is for: one the API accepts and names, checked again now.
     let grant = null;
     for (const c of cookieValues(req, SESSION_COOKIE).slice(0, 3)) {
@@ -838,6 +890,28 @@ export function mountOAuth(app, opts) {
     }
     console.error("[oauth] signed-in browser approved the connection");
     res.redirect(302, issueCode(sid, sess, grant));
+  });
+
+  // Deny (mcp#544): the same consent form checks as Allow. The browser goes
+  // back to the registered redirect with error=access_denied and the original
+  // state (RFC 6749 §4.1.2.1). No code is issued, and the session ends.
+  app.post("/oauth/authorize/deny", (req, res) => {
+    const found = consentFormSession(req, res);
+    if (!found) return;
+    const { sid, sess } = found;
+    authSessions.delete(sid);
+    if (!isAllowedRedirect(sess.redirect_uri)) {
+      // Unreachable while authorize enforces the redirect rules; kept so the
+      // browser is never sent to a target outside them.
+      sendOAuthError(res, "This redirect_uri is not allowed. Re-add the connector and try again.");
+      return;
+    }
+    console.error(`[oauth] signed-in browser denied the connection; redirect_host=${hostOf(sess.redirect_uri)}`);
+    const sep = sess.redirect_uri.includes("?") ? "&" : "?";
+    res.redirect(
+      302,
+      `${sess.redirect_uri}${sep}error=access_denied${sess.state ? `&state=${encodeURIComponent(sess.state)}` : ""}`,
+    );
   });
 
   // The interstitial's poll — bridges to the CloudGrid sign-in poll.

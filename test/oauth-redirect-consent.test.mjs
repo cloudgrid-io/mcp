@@ -3,8 +3,8 @@
 // Registration accepts only `https:` redirect URIs, or `http:` on a loopback
 // address, and refuses everything else with RFC 7591 `invalid_redirect_uri`.
 // /oauth/authorize re-checks the rule (so a client_id signed before the rule
-// existed cannot be used with a URI that breaks it), and its interstitial names
-// the client and the host the browser returns to before sign-in starts. Every
+// existed cannot be used with a URI that breaks it), and its consent page names
+// the tool (from the redirect, never the client_name) before sign-in starts. Every
 // OAuth HTML response refuses framing, and interpolated values are escaped.
 //
 // Boots the connected edition as a child process, the same harness the other
@@ -147,7 +147,7 @@ for (const [label, uri] of ACCEPTED) {
     assert.ok(body.client_id);
     const { res, text } = await authorize(body.client_id, uri);
     assert.equal(res.status, 200);
-    assert.match(text, /Connect CloudGrid/);
+    assert.match(text, /<h1>Connect .+ to Cloudgrid<\/h1>/);
   });
 }
 
@@ -183,31 +183,49 @@ test("for a desktop scheme redirect the consent step names the app, not a host",
   const { body } = await register({ redirect_uris: [CURSOR_CALLBACK], client_name: "Something else" });
   const { res, text } = await authorize(body.client_id, CURSOR_CALLBACK);
   assert.equal(res.status, 200);
-  assert.match(text, /<p id="consent"><strong>Cursor<\/strong> wants to connect to your CloudGrid account\.<\/p>/);
-  assert.match(text, /After sign-in you will be returned to <strong>Cursor<\/strong>\./);
+  assert.match(text, /<h1>Connect Cursor to Cloudgrid<\/h1>/);
+  assert.match(text, /<p class="body">Sign in to Cloudgrid first\. Then you'll go back to Cursor\.<\/p>/);
   assert.doesNotMatch(text, /Something else/);
   assert.doesNotMatch(text, /anysphere\.cursor-retrieval/);
   // The page's own redirect check accepts the scheme it was given.
   assert.match(text, /const SCHEMES = \["https:","http:","cursor:"\];/);
 });
 
-test("the consent step names the client and the redirect host before sign-in", async () => {
-  const { body } = await register({ redirect_uris: [CLAUDE_CALLBACK], client_name: "Claude" });
-  assert.equal(body.client_name, "Claude");
+// mcp#544: the signed-out page, in the copy approved on 2026-12-22.
+test("signed out, the consent step names the tool from the redirect, not the client's own name", async () => {
+  const { body } = await register({ redirect_uris: [CLAUDE_CALLBACK], client_name: "Something else" });
+  assert.equal(body.client_name, "Something else");
   const { res, text } = await authorize(body.client_id, CLAUDE_CALLBACK);
   assert.equal(res.status, 200);
-  assert.match(text, /<strong>Claude<\/strong> \(<strong>claude\.ai<\/strong>\) wants to connect to your CloudGrid account\./);
-  assert.match(text, /After sign-in you will be returned to <strong>claude\.ai<\/strong>\./);
-  assert.match(text, /Continue to sign in/);
+  assert.match(text, /<title>Connect Claude to Cloudgrid<\/title>/);
+  assert.match(text, /<h1>Connect Claude to Cloudgrid<\/h1>/);
+  assert.match(text, /<p class="body">Sign in to Cloudgrid first\. Then you'll go back to Claude\.<\/p>/);
+  assert.match(text, /<a class="btn" id="go" href="[^"]+" target="_blank" rel="noopener noreferrer">Continue to sign in<\/a>/);
+  assert.match(text, /<p class="foot">Didn't start this\? Close this page\.<\/p>/);
+  assert.doesNotMatch(text, /Something else/);
+  assert.doesNotMatch(text, /authorize\/deny|authorize\/approve/, "no Allow or Deny before sign-in");
+  // The Cloudgrid wordmark and the design-system tokens, light and dark.
+  assert.match(text, /<svg class="wordmark"[^>]*aria-label="Cloudgrid"/);
+  assert.match(text, /--accent: #5a47f0;/);
+  assert.match(text, /@media \(prefers-color-scheme:dark\)/);
   // Polling starts only on the user's click.
   assert.match(text, /addEventListener\("click"/);
   assert.doesNotMatch(text, /\n\s*tick\(\);\s*\n<\/script>/, "no poll on page load");
 });
 
-test("without a registered name the consent step says an application", async () => {
+test("signed out, an unknown host is an app, whatever the client calls itself", async () => {
+  const cb = "https://example.com/oauth/callback";
+  const { body } = await register({ redirect_uris: [cb], client_name: "Claude" });
+  const { text } = await authorize(body.client_id, cb);
+  assert.match(text, /<h1>Connect an app to Cloudgrid<\/h1>/);
+  assert.match(text, /Sign in to Cloudgrid first\. Then you'll go back to the app\./);
+  assert.doesNotMatch(text, /Claude/);
+});
+
+test("without a registered name a known host still names the tool", async () => {
   const { body } = await register({ redirect_uris: [CLAUDE_CALLBACK] });
   const { text } = await authorize(body.client_id, CLAUDE_CALLBACK);
-  assert.match(text, /An application at <strong>claude\.ai<\/strong> wants to connect/);
+  assert.match(text, /<h1>Connect Claude to Cloudgrid<\/h1>/);
 });
 
 test("the consent page and OAuth error pages refuse framing", async () => {
@@ -221,14 +239,13 @@ test("the consent page and OAuth error pages refuse framing", async () => {
   assert.equal(bad.res.status, 400);
 });
 
-test("a hostile client_name is escaped on the consent page", async () => {
+test("a hostile client_name never reaches the consent page", async () => {
   const hostile = `</strong><script>alert(1)</script><img src=x onerror=alert(2)>"'&`;
   const { body } = await register({ redirect_uris: [CLAUDE_CALLBACK], client_name: hostile });
   const { text } = await authorize(body.client_id, CLAUDE_CALLBACK);
   assert.ok(!text.includes("<script>alert(1)"), "no raw script tag");
   assert.ok(!text.includes("<img src=x"), "no raw img tag");
-  assert.ok(text.includes("&lt;/strong&gt;&lt;script&gt;alert(1)&lt;/script&gt;"), "name is HTML-escaped");
-  assert.ok(text.includes("&quot;&#39;&amp;"), "quotes and ampersand are escaped");
+  assert.ok(!text.includes("alert(1)"), "not even escaped: the self-declared name is not shown");
   // Exactly one script element: the page's own.
   assert.equal((text.match(/<script/g) || []).length, 1);
 });

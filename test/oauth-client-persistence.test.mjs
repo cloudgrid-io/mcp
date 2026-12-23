@@ -161,7 +161,7 @@ async function authorize(h, clientId, redirectUri = REDIRECT) {
   return { status: res.status, body: await res.text() };
 }
 
-const ACCEPTED = (r) => r.status === 200 && /Connect CloudGrid/.test(r.body) && /authorize\/poll\?sid=/.test(r.body);
+const ACCEPTED = (r) => r.status === 200 && /<h1>Connect .+ to Cloudgrid<\/h1>/.test(r.body) && /authorize\/poll\?sid=/.test(r.body);
 
 const instanceA = makeHandle(SECRET_A);
 const instanceB = makeHandle(SECRET_A); // same secret as A — the "second replica"

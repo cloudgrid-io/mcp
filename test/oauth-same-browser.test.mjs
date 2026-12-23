@@ -1,6 +1,7 @@
 // Sign-in completes only in the browser that started it (cloudgrid-io/cloudgrid#5785),
 // a browser already signed in to CloudGrid approves with one click, and the
-// consent page shows a client's self-declared name only for known AI-tool hosts.
+// consent page never shows a client's self-declared name (mcp#544). Deny sends
+// the browser back with access_denied, under the same checks as Allow.
 //
 // The stub API completes a device sign-in with a known session, the session a
 // browser that finished the sign-in would now hold as `cloudgrid_session`.
@@ -11,7 +12,7 @@ import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { createHash, randomBytes } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
-import { shownClientName } from "../src/oauth.js";
+import { toolNameForRedirect } from "../src/oauth.js";
 import { TEST_SIGNING_SEED } from "./helpers/mcp-tokens.mjs";
 
 const b64url = (b) => Buffer.from(b).toString("base64url");
@@ -55,6 +56,7 @@ const child = spawn(process.execPath, ["src/web.js"], {
     PATH: process.env.PATH, PORT: String(port), MCP_PUBLIC_URL: BASE,
     MCP_TOKEN_SIGNING_KEYS: TEST_SIGNING_SEED,
     MCP_OAUTH_HMAC_SECRET: "same-browser-test-hmac-secret-000000000",
+    MCP_RATE_OAUTH_AUTHORIZE: "1000", // this file opens more consent pages than the default budget
     CLOUDGRID_API_URL: apiBase, CLOUDGRID_PUBLIC_API_URL: apiBase, MCP_TRUSTED_SERVER_SECRET: "",
     NO_PROXY: "localhost,127.0.0.1", no_proxy: "localhost,127.0.0.1", HTTPS_PROXY: "", HTTP_PROXY: "",
   },
@@ -76,12 +78,12 @@ async function register(redirect = REDIRECT, name = "Claude") {
 
 // Open /oauth/authorize as a browser holding `cookies` (the CloudGrid session,
 // if any). Returns the page, its sid and form token, and this browser's binding cookie.
-async function openAuthorize({ session = null, redirect = REDIRECT, name = "Claude" } = {}) {
+async function openAuthorize({ session = null, redirect = REDIRECT, name = "Claude", state = "st" } = {}) {
   const client_id = await register(redirect, name);
   const verifier = b64url(randomBytes(32));
   const challenge = b64url(createHash("sha256").update(verifier).digest());
   const res = await fetch(
-    `${BASE}/oauth/authorize?response_type=code&client_id=${encodeURIComponent(client_id)}&redirect_uri=${encodeURIComponent(redirect)}&code_challenge=${challenge}&code_challenge_method=S256&state=st`,
+    `${BASE}/oauth/authorize?response_type=code&client_id=${encodeURIComponent(client_id)}&redirect_uri=${encodeURIComponent(redirect)}&code_challenge=${challenge}&code_challenge_method=S256&state=${encodeURIComponent(state)}`,
     { headers: session ? { Cookie: `cloudgrid_session=${session}` } : {} },
   );
   const html = await res.text();
@@ -145,7 +147,7 @@ test("a browser already signed in approves with one click", async () => {
   const session = platformJwt("signed-in");
   valid.add(session);
   const a = await openAuthorize({ session });
-  assert.match(a.html, /Signed in to CloudGrid as <strong>signed-in@example\.com<\/strong>/);
+  assert.match(a.html, /Signed in as <span class="who">signed-in@example\.com<\/span>/);
   assert.match(a.html, /Use a different account/);
   const approve = (headers, body) =>
     fetch(`${BASE}/oauth/authorize/approve`, {
@@ -222,18 +224,29 @@ test("the connect page is never served with a no-referrer policy (#464)", async 
 
 test("a cookie the API does not accept gets the normal sign-in, not Allow", async () => {
   const a = await openAuthorize({ session: platformJwt("forged-or-signed-out") });
-  assert.doesNotMatch(a.html, /Signed in to CloudGrid as/);
+  assert.doesNotMatch(a.html, /Signed in as/);
   assert.match(a.html, /Continue to sign in/);
 });
 
-test("a client's own name is shown only for known AI-tool hosts", async () => {
-  assert.equal(shownClientName("Claude", "https://claude.ai/api/mcp/auth_callback"), "Claude");
-  assert.equal(shownClientName("ChatGPT", "https://chatgpt.com/connector_platform_oauth_redirect"), "ChatGPT");
-  assert.equal(shownClientName("Local", "http://127.0.0.1:3333/cb"), "Local");
-  assert.equal(shownClientName("Claude", "https://claude.ai.evil.example/cb"), "");
-  const page = await openAuthorize({ redirect: "https://claude.ai.evil.example/cb", name: "Claude" });
-  assert.doesNotMatch(page.html, /<strong>Claude<\/strong>/);
-  assert.match(page.html, /An application at <strong>claude\.ai\.evil\.example<\/strong>/);
+test("the tool is named only for known AI-tool hosts, from the redirect", async () => {
+  assert.equal(toolNameForRedirect("https://claude.ai/api/mcp/auth_callback"), "Claude");
+  assert.equal(toolNameForRedirect("https://claude.com/api/mcp/auth_callback"), "Claude");
+  assert.equal(toolNameForRedirect("https://chatgpt.com/connector_platform_oauth_redirect"), "ChatGPT");
+  assert.equal(toolNameForRedirect("cursor://anysphere.cursor-retrieval/oauth/x/callback"), "Cursor");
+  assert.equal(toolNameForRedirect("http://127.0.0.1:3333/cb"), "");
+  assert.equal(toolNameForRedirect("http://127.0.0.1:3333/cb", "Claude Code"), "Claude Code");
+  assert.equal(toolNameForRedirect("http://localhost:9/cb", "Local"), "Local");
+  assert.equal(toolNameForRedirect("http://[::1]:9/cb", "Local"), "Local");
+  assert.equal(toolNameForRedirect("https://agent.example.dev/cb", "Claude"), "", "no client_name for another host");
+  assert.equal(toolNameForRedirect("https://claude.ai/cb", "Something else"), "Claude", "a known host is named from the host");
+  assert.equal(toolNameForRedirect("http://claude.ai/cb"), "");
+  assert.equal(toolNameForRedirect("https://claude.ai.evil.example/cb"), "");
+  const session = platformJwt("lookalike");
+  valid.add(session);
+  const page = await openAuthorize({ session, redirect: "https://claude.ai.evil.example/cb", name: "Claude" });
+  assert.match(page.html, /<h1>Allow an app to use Cloudgrid\?<\/h1>/);
+  assert.match(page.html, /An app at <span class="who">claude\.ai\.evil\.example<\/span> is asking/);
+  assert.doesNotMatch(page.html, /Allow Claude/);
 });
 
 test("a malformed cookie is skipped, not a server error", async () => {
@@ -272,4 +285,205 @@ test("no email from the API means no one-click Allow", async () => {
   const a = await openAuthorize({ session });
   assert.doesNotMatch(a.html, /Allow/);
   assert.match(a.html, /Continue to sign in/);
+});
+
+// ── mcp#544: the signed-in consent page and Deny ─────────────────────────────
+
+const ABILITIES =
+  /<ul class="can"><li>Plug apps and pages to your grids<\/li><li>Update or delete them when you ask<\/li><li>Change who can see them<\/li><\/ul>/;
+const SAME = { "Sec-Fetch-Site": "same-origin", Origin: BASE };
+const consentPost = (path, headers, body) =>
+  fetch(`${BASE}/oauth/authorize/${path}`, {
+    method: "POST", redirect: "manual",
+    headers: { "Content-Type": "application/x-www-form-urlencoded", ...headers },
+    body: new URLSearchParams(body),
+  });
+
+test("signed in, a known tool: the approved copy, Allow and Deny", async () => {
+  const session = platformJwt("known-tool");
+  valid.add(session);
+  const a = await openAuthorize({ session, name: "Something else" });
+  assert.match(a.html, /<title>Allow Claude to use Cloudgrid\?<\/title>/);
+  assert.match(a.html, /<h1>Allow Claude to use Cloudgrid\?<\/h1>/);
+  assert.match(a.html, /<p class="body">Claude is asking to use your Cloudgrid account\. It will be able to:<\/p>/);
+  assert.match(a.html, ABILITIES);
+  assert.match(a.html, /Signed in as <span class="who">known-tool@example\.com<\/span><\/span><a id="go" href="[^"]+" target="_blank" rel="noopener noreferrer">Use a different account<\/a>/);
+  assert.match(a.html, /<form method="post" action="\/oauth\/authorize\/approve">.*<button class="btn" type="submit">Allow<\/button><\/form>/);
+  assert.match(a.html, /<form method="post" action="\/oauth\/authorize\/deny">.*<button class="btn deny" type="submit">Deny<\/button><\/form>/);
+  assert.match(a.html, /<p class="foot">You'll go back to claude\.ai\. Didn't start this\? Choose Deny\.<\/p>/);
+  assert.doesNotMatch(a.html, /Something else/);
+  assert.match(a.html, /<svg class="wordmark"/);
+  // Both forms carry the session and the form token.
+  assert.equal((a.html.match(new RegExp(`name="form_token" value="${a.formToken}"`, "g")) || []).length, 2);
+
+  const chatgpt = await openAuthorize({ session, redirect: "https://chatgpt.com/connector_platform_oauth_redirect", name: "x" });
+  assert.match(chatgpt.html, /<h1>Allow ChatGPT to use Cloudgrid\?<\/h1>/);
+  assert.match(chatgpt.html, /You'll go back to chatgpt\.com\./);
+});
+
+test("signed in, an unknown host: the host, never the client's own name", async () => {
+  const session = platformJwt("unknown-host");
+  valid.add(session);
+  const a = await openAuthorize({ session, redirect: "https://agent.example.dev/cb", name: "Claude" });
+  assert.match(a.html, /<h1>Allow an app to use Cloudgrid\?<\/h1>/);
+  assert.match(a.html, /<p class="body">An app at <span class="who">agent\.example\.dev<\/span> is asking to use your Cloudgrid account\. Allow it only if you started this\. It will be able to:<\/p>/);
+  assert.match(a.html, ABILITIES);
+  assert.match(a.html, /<p class="foot">You'll go back to agent\.example\.dev\. Didn't start this\? Choose Deny\.<\/p>/);
+  assert.doesNotMatch(a.html, /Claude/);
+});
+
+test("the signed-in email is escaped", async () => {
+  const session = platformJwt(`<img src=x onerror=alert(1)>"'`);
+  valid.add(session);
+  const a = await openAuthorize({ session });
+  assert.ok(!a.html.includes("<img src=x"), "no raw markup");
+  assert.ok(a.html.includes("&lt;img src=x onerror=alert(1)&gt;&quot;&#39;@example.com"), "escaped");
+});
+
+test("signed out: Continue to sign in, no Allow or Deny", async () => {
+  const a = await openAuthorize();
+  assert.match(a.html, /<h1>Connect Claude to Cloudgrid<\/h1>/);
+  assert.match(a.html, /Sign in to Cloudgrid first\. Then you'll go back to Claude\./);
+  assert.match(a.html, />Continue to sign in<\/a>/);
+  assert.match(a.html, /Didn't start this\? Close this page\./);
+  assert.doesNotMatch(a.html, /authorize\/(approve|deny)/);
+});
+
+test("Deny sends the browser back with access_denied and the state, and issues no code", async () => {
+  const session = platformJwt("denier");
+  valid.add(session);
+  const a = await openAuthorize({ session });
+  const cookie = `${a.bind}; cloudgrid_session=${session}`;
+  const r = await consentPost("deny", { Cookie: cookie, ...SAME }, { sid: a.sid, form_token: a.formToken });
+  assert.equal(r.status, 302);
+  const loc = new URL(r.headers.get("location"));
+  assert.equal(`${loc.origin}${loc.pathname}`, REDIRECT);
+  assert.equal(loc.searchParams.get("error"), "access_denied");
+  assert.equal(loc.searchParams.get("state"), "st");
+  assert.equal(loc.searchParams.has("code"), false);
+  // The session is over: Allow with the same form is refused, and the poll ends.
+  assert.equal((await consentPost("approve", { Cookie: cookie, ...SAME }, { sid: a.sid, form_token: a.formToken })).status, 400);
+  assert.equal((await poll(a.sid, cookie)).status, "expired");
+  assert.match(stderr, /\[oauth\] signed-in browser denied the connection; redirect_host=claude\.ai/);
+});
+
+test("Deny returns to a cursor: redirect", async () => {
+  const CURSOR = "cursor://anysphere.cursor-retrieval/oauth/user-cloudgrid/callback";
+  const session = platformJwt("deny-cursor");
+  valid.add(session);
+  const a = await openAuthorize({ session, redirect: CURSOR, name: "Cursor" });
+  const r = await consentPost("deny", { Cookie: `${a.bind}; cloudgrid_session=${session}`, ...SAME }, { sid: a.sid, form_token: a.formToken });
+  assert.equal(r.status, 302);
+  assert.equal(r.headers.get("location"), `${CURSOR}?error=access_denied&state=st`);
+});
+
+test("Deny is refused without a valid form token, binding cookie or same origin", async () => {
+  const session = platformJwt("deny-refused");
+  valid.add(session);
+  const a = await openAuthorize({ session });
+  const cookie = `${a.bind}; cloudgrid_session=${session}`;
+  const cases = [
+    [{ Cookie: cookie, ...SAME }, { sid: a.sid, form_token: "wrong" }, 400, "wrong form token"],
+    [{ Cookie: cookie, ...SAME }, { sid: a.sid }, 400, "no form token"],
+    [{ Cookie: `cloudgrid_session=${session}`, ...SAME }, { sid: a.sid, form_token: a.formToken }, 400, "no binding cookie"],
+    [{ Cookie: cookie, ...SAME }, { sid: "00000000-0000-0000-0000-000000000000", form_token: a.formToken }, 400, "another sid"],
+    [{ Cookie: cookie }, { sid: a.sid, form_token: a.formToken }, 403, "no Sec-Fetch-Site, no Origin"],
+    [{ Cookie: cookie, "Sec-Fetch-Site": "cross-site", Origin: "https://evil.example" }, { sid: a.sid, form_token: a.formToken }, 403, "cross-site"],
+  ];
+  for (const [headers, body, status, label] of cases) {
+    const r = await consentPost("deny", headers, body);
+    assert.equal(r.status, status, label);
+    assert.equal(r.headers.get("location"), null, `${label}: never redirected`);
+  }
+  // The refusals left the session intact: the real Allow still works.
+  const ok = await consentPost("approve", { Cookie: cookie, ...SAME }, { sid: a.sid, form_token: a.formToken });
+  assert.equal(ok.status, 302);
+  assert.ok(new URL(ok.headers.get("location")).searchParams.get("code"));
+});
+
+test("Deny goes only to the registered redirect", async () => {
+  const session = platformJwt("deny-redirect");
+  valid.add(session);
+  // A redirect_uri in the form is ignored: the browser goes to the registered one.
+  const a = await openAuthorize({ session });
+  const r = await consentPost("deny", { Cookie: `${a.bind}; cloudgrid_session=${session}`, ...SAME }, {
+    sid: a.sid, form_token: a.formToken, redirect_uri: "https://evil.example/cb",
+  });
+  assert.equal(r.status, 302);
+  assert.ok(r.headers.get("location").startsWith(`${REDIRECT}?error=access_denied`));
+  // An unregistered redirect never gets a page, so there is no form to deny with.
+  const client_id = await register();
+  const res = await fetch(
+    `${BASE}/oauth/authorize?response_type=code&client_id=${encodeURIComponent(client_id)}&redirect_uri=${encodeURIComponent("https://evil.example/cb")}&code_challenge=${b64url(randomBytes(32))}&code_challenge_method=S256&state=st`,
+    { redirect: "manual", headers: { Cookie: `cloudgrid_session=${session}` } },
+  );
+  assert.equal(res.status, 400);
+  assert.equal(res.headers.get("location"), null);
+  assert.doesNotMatch(await res.text(), /form_token/);
+});
+
+test("a loopback redirect keeps the client's own name, on this computer with its host (Claude Code)", async () => {
+  const session = platformJwt("loopback");
+  valid.add(session);
+  const redirect = "http://localhost:43210/callback";
+  const a = await openAuthorize({ session, redirect, name: "Claude Code" });
+  assert.match(a.html, /<h1>Allow Claude Code to use Cloudgrid\?<\/h1>/);
+  assert.match(a.html, /<p class="body">Claude Code on this computer \(<span class="who">localhost:43210<\/span>\) is asking to use your Cloudgrid account\. It will be able to:<\/p>/);
+  assert.match(a.html, /<p class="foot">You'll go back to localhost:43210\. Didn't start this\? Choose Deny\.<\/p>/);
+  assert.doesNotMatch(a.html, /An app at/);
+  const ip = await openAuthorize({ session, redirect: "http://127.0.0.1:43210/callback", name: "Claude Code" });
+  assert.match(ip.html, /<p class="body">Claude Code on this computer \(<span class="who">127\.0\.0\.1:43210<\/span>\) is asking/);
+  const out = await openAuthorize({ redirect: "http://127.0.0.1:43210/callback", name: "Claude Code" });
+  assert.match(out.html, /<h1>Connect Claude Code to Cloudgrid<\/h1>/);
+  // Without a registered name, a loopback client is an app at its host.
+  const unnamed = await openAuthorize({ session, redirect, name: "" });
+  assert.match(unnamed.html, /An app at <span class="who">localhost:43210<\/span> is asking/);
+  // The name is still escaped.
+  const hostile = await openAuthorize({ session, redirect, name: `<img src=x onerror=alert(1)>` });
+  assert.ok(!hostile.html.includes("<img src=x"));
+  assert.match(hostile.html, /<h1>Allow &lt;img src=x onerror=alert\(1\)&gt; to use Cloudgrid\?<\/h1>/);
+});
+
+test("a known tool and an unknown https host never say \"on this computer\"", async () => {
+  const session = platformJwt("not-loopback");
+  valid.add(session);
+  for (const redirect of [REDIRECT, "https://chatgpt.com/connector_platform_oauth_redirect", "https://agent.example.dev/cb", "cursor://anysphere.cursor-retrieval/oauth/user-cloudgrid/callback"]) {
+    const a = await openAuthorize({ session, redirect, name: "Claude Code" });
+    assert.doesNotMatch(a.html, /on this computer/, redirect);
+  }
+});
+
+test("bidi and format characters are stripped from a client's own name", async () => {
+  const session = platformJwt("bidi");
+  valid.add(session);
+  const redirect = "http://localhost:43211/callback";
+  const a = await openAuthorize({ session, redirect, name: "Claude\u202ecod\u200be\u2066 Co\u200fde\u2069\u202a" });
+  assert.match(a.html, /<h1>Allow Claudecode Code to use Cloudgrid\?<\/h1>/);
+  assert.ok(!/[\u200b-\u200f\u202a-\u202e\u2066-\u2069]/.test(a.html), "no bidi or format characters on the page");
+  // A name made only of them is no name: the page names the host.
+  const empty = await openAuthorize({ session, redirect, name: "\u202e\u200b" });
+  assert.match(empty.html, /An app at <span class="who">localhost:43211<\/span> is asking/);
+});
+
+test("Deny appends to a registered redirect that already has a query string", async () => {
+  const session = platformJwt("deny-query");
+  valid.add(session);
+  const redirect = "https://agent.example.dev/cb?install=7";
+  const a = await openAuthorize({ session, redirect, name: "x" });
+  const r = await consentPost("deny", { Cookie: `${a.bind}; cloudgrid_session=${session}`, ...SAME }, { sid: a.sid, form_token: a.formToken });
+  assert.equal(r.status, 302);
+  assert.equal(r.headers.get("location"), `${redirect}&error=access_denied&state=st`);
+});
+
+test("Deny percent-encodes the state", async () => {
+  const session = platformJwt("deny-state");
+  valid.add(session);
+  const state = "a b&code=x/é#";
+  const a = await openAuthorize({ session, state });
+  const r = await consentPost("deny", { Cookie: `${a.bind}; cloudgrid_session=${session}`, ...SAME }, { sid: a.sid, form_token: a.formToken });
+  assert.equal(r.status, 302);
+  assert.equal(r.headers.get("location"), `${REDIRECT}?error=access_denied&state=${encodeURIComponent(state)}`);
+  const loc = new URL(r.headers.get("location"));
+  assert.equal(loc.searchParams.get("state"), state);
+  assert.equal(loc.searchParams.has("code"), false);
 });
