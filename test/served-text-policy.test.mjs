@@ -261,6 +261,36 @@ for (const f of readdirSync(wfDir).filter((n) => n.endsWith(".md")).sort()) {
     /artifact_files/.test(hostedBullet) && /`path`/.test(localBullet) && /editions: all/.test(body));
 }
 
+// ── 3c. First contact names the SDK, and the guidance matches the platform ──
+// cloudgrid#8024. Where an agent first learns about AI and services it is told
+// about the npm package that calls the gateway and about the recipe index that
+// ships with it. needs.ai is described as what it is (a record of use, not a
+// switch), and bring-your-own database guidance uses the shape that works: the
+// app's own env var from an app secret or a vault item, not a per-app tier.
+const PLAYBOOK_DOC = fetchCorpus("doc", "playbook") || "";
+for (const [name, text] of [
+  ["INSTRUCTIONS_WEB", INSTRUCTIONS_WEB],
+  ["INSTRUCTIONS_LOCAL", INSTRUCTIONS_LOCAL],
+  ["ORIENTATION", ORIENTATION],
+  ["playbook doc", PLAYBOOK_DOC],
+]) {
+  check(`${name} names the runtime SDK package`, /@cloudgrid-io\/runtime/.test(text));
+  check(`${name} names the SDK's recipe index`, /\bgrid recipes\b/.test(text) && /recipes\/INDEX\.md/.test(text));
+  check(`${name} says needs.ai gates nothing (the gateway reaches every service)`,
+    /every service/.test(text) && /records that the app uses (AI|it)/.test(text));
+}
+check("ORIENTATION's needs: list no longer maps ai to the gateway as if it provisioned it",
+  !/ai → the AI gateway\)/.test(ORIENTATION));
+check("playbook doc teaches no per-app external or dedicated database tier",
+  !/tier: *external/.test(PLAYBOOK_DOC) && !/database: *dedicated/.test(PLAYBOOK_DOC));
+check("playbook doc gives the bring-your-own database shape (app secret or vault item, own env var)",
+  /grid secrets set MY_DB_URL=/.test(PLAYBOOK_DOC) && /vault: \{ MY_DB_URL: MY_DB_URL \}/.test(PLAYBOOK_DOC) &&
+  /process\.env\.MY_DB_URL/.test(PLAYBOOK_DOC));
+check("playbook doc says the database must accept connections from the grid",
+  /must accept connections from the grid/.test(PLAYBOOK_DOC));
+check("playbook doc names the port declaration a native database connection needs",
+  /external_db: native, port:/.test(PLAYBOOK_DOC));
+
 // ── 4. grid_start's live text, both editions ────────────────────────────────
 for (const edition of ["web", "local"]) {
   const res = await captured[edition].handlers.grid_start({});
