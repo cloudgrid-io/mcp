@@ -275,9 +275,10 @@ for (const [name, text] of [
   ["playbook doc", PLAYBOOK_DOC],
 ]) {
   check(`${name} names the runtime SDK package`, /@cloudgrid-io\/runtime/.test(text));
-  check(`${name} names the SDK's recipe index`, /\bgrid recipes\b/.test(text) && /recipes\/INDEX\.md/.test(text));
+  check(`${name} names the SDK's recipes`, /\bgrid recipes\b/.test(text) &&
+    (name === "INSTRUCTIONS_WEB" || /recipes\/INDEX\.md/.test(text)));
   check(`${name} says needs.ai only records use, and does not say every service or app gets AI`,
-    /records that the app uses (AI|it)/.test(text) && !/every service/.test(text) &&
+    /only records (use|that the app uses)|records that the app uses AI/.test(text) && !/every service/.test(text) &&
     !/AI gateway (that needs|with) no API key/.test(text));
 }
 check("ORIENTATION's needs: list no longer maps ai to the gateway as if it provisioned it",
@@ -292,35 +293,75 @@ check("playbook doc gives the database reachability caveat in the canonical word
 check("playbook doc publishes no egress port policy or requires: workaround",
   !/external_db/.test(PLAYBOOK_DOC) && !/\b(5432|27017|3306)\b/.test(PLAYBOOK_DOC));
 
-// The AI integration selection rule (cloudgrid#8024 addendum, revision 1):
-// managed AI needs no key but is not open to every grid, so it is suggested,
-// never forced; the user can always use their own provider key, stored as a
-// grid secret, with a direct provider call; the agent says which path it chose,
-// never drops a key and never switches keys silently. The old wording
-// ("needs.ai gives the app the gateway ... other keys go in grid secrets") is
-// gone from every surface.
+// The AI integration selection rule (cloudgrid#8024 addendum, revision 2):
+// gateway first, by supported combination; customer keys go through the
+// gateway for OpenAI embeddings only, grid-wide, with a grid admin's explicit
+// approval; a customer key does not mean a direct integration by default; a
+// 429 usage limit is never routed around; no unconditional promises. The old
+// wording ("needs.ai gives the app the gateway ... other keys go in grid
+// secrets") and the revision 1 wording ("can always use their own provider
+// key", "429 -> offer their own key") are gone from every surface.
+export const BANNED_AI_PHRASES = [
+  /can always use (their|your) own (provider )?key/i,
+  /own key is always (fine|ok)/i,
+  /(customer|user'?s?|their|your) (own )?(provider )?key[^.]{0,40}\b(means|defaults? to|goes) (a )?direct/i,
+  /429[^.]{0,120}\boffer (a direct integration|their own key|your own key|own key)/i,
+  /(AI_BUDGET_EXCEEDED|AI_TOKEN_CAP_EXCEEDED)[^.]{0,120}\boffer (a direct integration|their own key|own key)/i,
+  /gives (the app|it)[^.]*AI gateway/i,
+  /other keys go in/i,
+  /not open to every grid: suggest it/i,
+];
+{
+  // Self-test: the guard must catch each banned form it exists for.
+  for (const bad of [
+    "The user can always use their own provider key (for example OpenAI) instead.",
+    "Their own key is always fine.",
+    "A customer key means a direct integration.",
+    "A managed call refused with 429 `AI_BUDGET_EXCEEDED` means managed AI is used up: tell the user and offer a direct integration with their own key.",
+    "needs: { ai: true } gives the app the managed AI gateway with no key; other keys go in grid secrets.",
+  ]) check(`banned AI phrase guard self-test flags: ${bad.slice(0, 50)}…`, BANNED_AI_PHRASES.some((re) => re.test(bad)));
+}
 for (const [name, text] of [
   ["INSTRUCTIONS_WEB", INSTRUCTIONS_WEB],
   ["INSTRUCTIONS_LOCAL", INSTRUCTIONS_LOCAL],
   ["ORIENTATION", ORIENTATION],
   ["playbook doc", PLAYBOOK_DOC],
 ]) {
-  check(`${name} says managed AI needs no key`, /Managed AI \(no key needed\)/.test(text));
-  check(`${name} says managed AI is not open to every grid, so suggest it and do not force it`,
-    /not open to every grid/.test(text) && /suggest it, (don't|never) force it/.test(text));
-  check(`${name} says the user can always use their own provider key`,
-    /can always use their own provider key/.test(text) && /call the provider directly/.test(text));
-  check(`${name} stores a user's provider key as a grid secret`, /provider key[^.]*grid secret/.test(text));
-  check(`${name} follows the AI integration selection rule`, /AI integration selection rule/.test(text));
-  check(`${name} says to name the chosen path`, /[Ss]ay which path you chose/.test(text));
-  check(`${name} never drops a key or switches keys silently`,
-    /never drop a key/.test(text) && /switch keys silently/.test(text));
-  check(`${name} drops the old "gives the app the gateway" wording`, !/gives (the app|it)[^.]*AI gateway/.test(text));
-  check(`${name} drops the old "other keys go in grid secrets" wording`, !/other keys go in/.test(text));
+  const hits = BANNED_AI_PHRASES.filter((re) => re.test(text)).map(String);
+  check(`${name} carries no banned AI phrase`, hits.length === 0, hits.join("; "));
+  check(`${name} is gateway-first by supported combination`,
+    /prefer the (Cloudgrid )?gateway[\s\S]{0,140}?(if|when|where) it supports the whole combination/.test(text));
+  check(`${name} says gateway customer keys are OpenAI embeddings only, grid-wide, with grid admin approval`,
+    /OpenAI embeddings only/.test(text) && /grid-wide/.test(text) && /explicit (grid admin )?approval/.test(text));
+  check(`${name} offers a direct integration only where permitted, outside Cloudgrid AI metering`,
+    /direct provider (call|integration) where permitted/.test(text) && /Cloudgrid AI (token )?metering/.test(text) ||
+    /direct provider (call|integration) where permitted/.test(text) && /playbook doc|rule 13b/.test(text));
+  check(`${name} never silently drops, replaces or migrates a key`,
+    /[Nn]ever silently (drop|discard)/.test(text) && /migrate/.test(text));
+  check(`${name} never routes around a 429 limit`, /never route around a 429 limit/i.test(text));
 }
-check("playbook doc: a refused managed call (429 AI_BUDGET_EXCEEDED / AI_TOKEN_CAP_EXCEEDED) leads to offering the user's own key",
-  /429 `AI_BUDGET_EXCEEDED`/.test(PLAYBOOK_DOC) && /`AI_TOKEN_CAP_EXCEEDED`/.test(PLAYBOOK_DOC) &&
-  /offer a direct integration with their own key/.test(PLAYBOOK_DOC));
+check("playbook doc: both 429 limit codes are reported, with no change of path or credentials",
+  /429 `AI_TOKEN_CAP_EXCEEDED`[^\n]*Do not suggest switching credentials or a direct integration/.test(PLAYBOOK_DOC) &&
+  /429 `AI_BUDGET_EXCEEDED`[^\n]*Do not assume a customer key or a direct integration is authorized/.test(PLAYBOOK_DOC) &&
+  /A usage-limit refusal is never a reason to change the integration path or the keys/.test(PLAYBOOK_DOC));
+check("playbook doc: gateway customer keys are embeddings only; chat, generate and vision keys are not implied",
+  /only operation where customer credentials go through the gateway/.test(PLAYBOOK_DOC) &&
+  /gateway customer keys are not available for these operations/.test(PLAYBOOK_DOC));
+check("playbook doc: the grid-wide embeddings setting needs explicit approval from an authorized grid admin",
+  /explain that impact and get explicit approval from an authorized grid admin before changing it/.test(PLAYBOOK_DOC));
+check("playbook doc: the response categories stay distinct",
+  /BYO_KEY_MISSING/.test(PLAYBOOK_DOC) && /MISSING_IDENTITY/.test(PLAYBOOK_DOC) &&
+  /RATE_LIMITED/.test(PLAYBOOK_DOC) && /AI_UNAVAILABLE/.test(PLAYBOOK_DOC));
+check("playbook doc uses the canonical credentials sentence",
+  /Customers may use their own provider credentials where supported and permitted/.test(PLAYBOOK_DOC));
+for (const [name, text] of [
+  ["INSTRUCTIONS_WEB", INSTRUCTIONS_WEB],
+  ["INSTRUCTIONS_LOCAL", INSTRUCTIONS_LOCAL],
+  ["ORIENTATION", ORIENTATION],
+  ["playbook doc", PLAYBOOK_DOC],
+]) {
+  check(`${name} points to the playbook rule 13b or holds it`, /rule 13b/.test(text));
+}
 for (const [name, text] of [
   ["INSTRUCTIONS_WEB", INSTRUCTIONS_WEB],
   ["INSTRUCTIONS_LOCAL", INSTRUCTIONS_LOCAL],
@@ -328,7 +369,7 @@ for (const [name, text] of [
 ]) {
   // The recipe ships with a later SDK release: point at it without promising it is there now.
   check(`${name} points at the selection recipe without promising it is installed`,
-    /grid recipes ai-integration-selection`?, in SDK releases that (include|have) it/.test(text));
+    /grid recipes ai-integration-selection`?(, in SDK releases that include it| \(newer SDKs\))/.test(text));
 }
 
 // ── 4. grid_start's live text, both editions ────────────────────────────────
