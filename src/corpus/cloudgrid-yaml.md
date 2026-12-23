@@ -98,12 +98,12 @@ needs:
 
 An agent is an app with `kind: agent` and an `agent:` block. Cron is a **service
 type**, not a need. `type: cron` requires a `schedule` and cannot have `path` or
-`port`.
+`port`. The schedule that runs is the one on the `type: cron` service.
 
 ```yaml
 name: nightly-sync
 kind: agent
-agent:
+agent:                      # accepted, not enforced (display only)
   purpose: Sync data from an external API every night
 services:
   sync:
@@ -114,6 +114,19 @@ services:
 
 > A cron/agent that also needs a database declares it the canonical way:
 > `needs: {database: true}` (not the deprecated `requires:`).
+
+> **The `agent:` block is not enforced.** It is accepted, but its fields
+> (`purpose`, `schedule`, `memory`, `budget`, `actions`, `trigger`) change nothing
+> at runtime: a `schedule:` under `agent:` runs nothing, a `memory:` creates no
+> collection, and a `budget:` caps no AI tokens. `grid info` shows the fields
+> (display only), and `grid plug` prints a warning that names them. The plug still
+> succeeds. Use what works today:
+>
+> | You want | Use |
+> |---|---|
+> | Run on a schedule | A service with `type: cron` and a `schedule:` (above) |
+> | Keep state between runs | `needs: { database: true }`, and your own code for retention |
+> | Cap AI token spend | A monthly AI limit in the Console (grid admins): Grid settings → Usage, for the whole grid or for one app |
 
 ---
 
@@ -271,7 +284,7 @@ services:
 | `vault` | map | — | `ENV_VAR: vault_item_key` mappings. |
 | `connectors` / `hooks` / `triggers` | array | — | Connector refs, outbound event hooks, inbound trigger webhooks. |
 | `dev` | object | — | Local development config (`grid dev`). |
-| `agent` | object | — | Agent metadata (loosely typed: `purpose`, `schedule`, `trigger`). |
+| `agent` | object | — | Agent metadata, accepted but not enforced (display only; `grid plug` warns). A `schedule` here runs nothing and a `budget` caps nothing. See §1, Agent. |
 | `auto_depends_on_private_requires` | boolean | `true` | Auto-inject private resources as service deps. |
 
 ### Deprecated (still accepted)
