@@ -544,7 +544,7 @@ try {
     // The block's shape is unchanged: a thrown Error whose message opens with
     // the same "Blocked: the <where> contains what looks like <label>." line and
     // keeps the remove-and-rotate instruction; only the AI guidance after it
-    // was corrected (cloudgrid#8024).
+    // was corrected.
     let blockedErr = null;
     try {
       await runPlug(secretCtx, { html: `<script>const KEY = "${fakeKey}";</script>`, grid: "acme" });

@@ -135,7 +135,7 @@ export function listWorkflows() {
 // Since #500 the workflow guidance (call order, polling, confirming with the
 // user, which access verb fits a request) lives here and in the tool results,
 // not in the tool descriptions, which state only what each tool does.
-export const INSTRUCTIONS_WEB = `CloudGrid runs the user's web apps at a live public URL and provides the infrastructure they need: managed MongoDB, Redis, pgvector, persistent disk, and managed AI (no key) where available. Every tool here is grid_*.
+export const INSTRUCTIONS_WEB = `Cloudgrid runs the user's web apps at a live public URL and provides the infrastructure they need: managed MongoDB, Redis, pgvector, persistent disk, and managed AI (no key) where available. Every tool here is grid_*.
 
 What it does, and the requests each tool serves:
 - One self-contained HTML file becomes a live public URL in seconds: grid_plug with html. Serves "make it live", "put it online", "give me a link", "host this page", "share it with friends", "plug it".
@@ -162,7 +162,7 @@ Editing and access:
 
 grid_start returns a short orientation and the workflow index; grid_get_template loads a workflow, template, or reference doc (cloudgrid-yaml, capability-map, playbook). Nothing from this conversation is sent to CloudGrid except what the user asks to send through grid_note or grid_report.`;
 
-export const INSTRUCTIONS_LOCAL = `CloudGrid runs the user's web apps at a live public URL and provides the infrastructure they need: managed MongoDB, Redis, pgvector, persistent disk, and managed AI (no key) where available. Every tool here is grid_*.
+export const INSTRUCTIONS_LOCAL = `Cloudgrid runs the user's web apps at a live public URL and provides the infrastructure they need: managed MongoDB, Redis, pgvector, persistent disk, and managed AI (no key) where available. Every tool here is grid_*.
 
 What it does, and the requests each tool serves:
 - One self-contained HTML file becomes a live public URL in seconds: grid_plug with html (or path to the file). Serves "make it live", "put it online", "give me a link", "share it with friends", "plug it".
@@ -183,7 +183,7 @@ For shell steps, run the CLI as \`npx -y @cloudgrid-io/cli@latest <command>\` (n
 // Short on purpose: the decisions a model makes on the first plug, and where
 // the details live. The full operating playbook stays retrievable as
 // grid_get_template({kind:"doc", name:"playbook"}).
-export const ORIENTATION = `CloudGrid runs web apps at a live public URL and provides managed MongoDB, Redis, pgvector, persistent disk, and managed AI (no key) where available.
+export const ORIENTATION = `Cloudgrid runs web apps at a live public URL and provides managed MongoDB, Redis, pgvector, persistent disk, and managed AI (no key) where available.
 
 Choose the plug by the artifact:
 - ONE self-contained HTML page (CSS and JS inline, images as data: URIs) → grid_plug with html. Live in seconds, on every edition.
