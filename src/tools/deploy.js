@@ -390,7 +390,7 @@ export function secretBlockMessage(label, where) {
   return (
     `Blocked: the ${where} contains what looks like ${label}. A plugged page is PUBLIC — anyone who opens it can read its source, so a pasted API key is leaked the moment the URL is shared. ` +
     `Remove the key, and if it was ever live, tell the user to rotate it. ` +
-    `If the app needs to call an LLM, that is a RUNTIME app, not an inline page: needs: { ai: true } gives it CloudGrid's managed AI gateway with NO API key at all, and other keys go in grid secrets set — both stay server-side. Runtime apps build on the local edition (Claude Desktop/Code or a terminal).`
+    `If the app needs to call an LLM, that is a RUNTIME app, not an inline page: use managed AI (needs: { ai: true }, no key) where available. A customer's own key goes through the gateway only for OpenAI embeddings (grid-wide, with a grid admin's approval); otherwise call the provider directly where permitted, with the key in a grid secret (grid secrets set), never in code.`
   );
 }
 
