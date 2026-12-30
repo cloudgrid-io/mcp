@@ -33,8 +33,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 FIXTURE = HERE.parent / "fixtures" / "semantic-search" / "sample.pdf"
 
-# sha256 of extract_text("sample.pdf", <fixture bytes>) under pypdf 6.19.0.
-GOLDEN_SHA256 = "4d29c14e6f6c964543d46cd5ac42c56c5ff2fd5ca1114b4e49d1f2c6e6a95059"
+# sha256 of extract_text("sample.pdf", <fixture bytes>) under pypdf 7.2.0.
+GOLDEN_SHA256 = "44db399a66f79fd6ce3361f04805544eae9f2aecf4d0f140d6405ed008c256a4"
 
 
 def main() -> int:
