@@ -14,7 +14,8 @@
 //
 // Run: node test/served-text-policy.test.mjs
 import { readFileSync, readdirSync } from "node:fs";
-import { registerTools } from "../src/tools.js";
+import { createHash } from "node:crypto";
+import { registerTools, secretBlockMessage } from "../src/tools.js";
 import { INSTRUCTIONS_WEB, INSTRUCTIONS_LOCAL, ORIENTATION, fetchCorpus, listWorkflows } from "../src/playbook.js";
 
 let failures = 0;
@@ -108,7 +109,7 @@ const INSTRUCTIONS_CAP = 4096;
 for (const [name, text] of [["INSTRUCTIONS_WEB", INSTRUCTIONS_WEB], ["INSTRUCTIONS_LOCAL", INSTRUCTIONS_LOCAL]]) {
   clean(name, text);
   check(`${name} is under ${INSTRUCTIONS_CAP} characters (${text.length})`, text.length < INSTRUCTIONS_CAP);
-  check(`${name} leads with what CloudGrid does`, /^CloudGrid runs the user's web apps/.test(text));
+  check(`${name} leads with what CloudGrid does`, /^Cloudgrid runs the user's web apps/.test(text));
   check(`${name} states what CloudGrid does not do`, /What it does not do/.test(text));
   check(`${name} maps user phrasings to grid_plug`, /make it live/.test(text) && /give me a link|share it with friends/.test(text));
   // Local signs in with grid_login; hosted through the AI tool (#5783) and never
@@ -259,6 +260,223 @@ for (const f of readdirSync(wfDir).filter((n) => n.endsWith(".md")).sort()) {
   const localBullet = body.match(/\*\*Local edition:\*\*[^\n]*\n(?:[^\n]*\n){0,2}/)?.[0] || "";
   check(`runtime workflow ${f} gives the hosted path (artifact_files) and the local path (path)`,
     /artifact_files/.test(hostedBullet) && /`path`/.test(localBullet) && /editions: all/.test(body));
+}
+
+// ── 3c. First contact names the SDK, and the guidance matches the platform ──
+// Where an agent first learns about AI and services it is told
+// about the npm package that calls the gateway and about the recipe index that
+// ships with it. needs.ai is described as what it is (a record of use, not a
+// switch), and bring-your-own database guidance uses the shape that works: the
+// app's own env var from an app secret or a vault item, not a per-app tier.
+const PLAYBOOK_DOC = fetchCorpus("doc", "playbook") || "";
+for (const [name, text] of [
+  ["INSTRUCTIONS_WEB", INSTRUCTIONS_WEB],
+  ["INSTRUCTIONS_LOCAL", INSTRUCTIONS_LOCAL],
+  ["ORIENTATION", ORIENTATION],
+  ["playbook doc", PLAYBOOK_DOC],
+]) {
+  check(`${name} names the runtime SDK package`, /@cloudgrid-io\/runtime/.test(text));
+  check(`${name} names the SDK's recipes`, /\bgrid recipes\b/.test(text) &&
+    (name === "INSTRUCTIONS_WEB" || /recipes\/INDEX\.md/.test(text)));
+  check(`${name} says needs.ai only records use, and does not say every service or app gets AI`,
+    /only records (use|that the app uses)|records that the app uses AI/.test(text) && !/every service/.test(text) &&
+    !/AI gateway (that needs|with) no API key/.test(text));
+}
+check("ORIENTATION's needs: list no longer maps ai to the gateway as if it provisioned it",
+  !/ai → the AI gateway\)/.test(ORIENTATION));
+check("playbook doc teaches no per-app external or dedicated database tier",
+  !/tier: *external/.test(PLAYBOOK_DOC) && !/database: *dedicated/.test(PLAYBOOK_DOC));
+check("playbook doc gives the bring-your-own database shape (app secret or vault item, own env var)",
+  /grid secrets set MY_DB_URL=/.test(PLAYBOOK_DOC) && /vault: \{ MY_DB_URL: MY_DB_URL \}/.test(PLAYBOOK_DOC) &&
+  /process\.env\.MY_DB_URL/.test(PLAYBOOK_DOC));
+check("playbook doc gives the database reachability caveat in the canonical words",
+  /The database must accept connections from the grid\. A database that listens on a non-standard port may not be reachable from an app today\./.test(PLAYBOOK_DOC));
+check("playbook doc publishes no egress port policy or requires: workaround",
+  !/external_db/.test(PLAYBOOK_DOC) && !/\b(5432|27017|3306)\b/.test(PLAYBOOK_DOC));
+
+// The AI integration selection rule (revision 2):
+// gateway first, by supported combination; customer keys go through the
+// gateway for OpenAI embeddings only, grid-wide, with a grid admin's explicit
+// approval; a customer key does not mean a direct integration by default; a
+// 429 usage limit is never routed around; no unconditional promises. The old
+// wording ("needs.ai gives the app the gateway ... other keys go in grid
+// secrets") and the revision 1 wording ("can always use their own provider
+// key", "429 -> offer their own key") are gone from every surface.
+export const BANNED_AI_PHRASES = [
+  /can always use (their|your) own (provider )?key/i,
+  /own key is always (fine|ok)/i,
+  /(customer|user'?s?|their|your) (own )?(provider )?key[^.]{0,40}\b(means|defaults? to|goes) (a )?direct/i,
+  /429[^.]{0,120}\boffer (a direct integration|their own key|your own key|own key)/i,
+  /(AI_BUDGET_EXCEEDED|AI_TOKEN_CAP_EXCEEDED)[^.]{0,120}\boffer (a direct integration|their own key|own key)/i,
+  /gives (the app|it)[^.]*AI gateway/i,
+  /other keys go in/i,
+  /not open to every grid: suggest it/i,
+];
+{
+  // Self-test: the guard must catch each banned form it exists for.
+  for (const bad of [
+    "The user can always use their own provider key (for example OpenAI) instead.",
+    "Their own key is always fine.",
+    "A customer key means a direct integration.",
+    "A managed call refused with 429 `AI_BUDGET_EXCEEDED` means managed AI is used up: tell the user and offer a direct integration with their own key.",
+    "needs: { ai: true } gives the app the managed AI gateway with no key; other keys go in grid secrets.",
+  ]) check(`banned AI phrase guard self-test flags: ${bad.slice(0, 50)}…`, BANNED_AI_PHRASES.some((re) => re.test(bad)));
+}
+for (const [name, text] of [
+  ["INSTRUCTIONS_WEB", INSTRUCTIONS_WEB],
+  ["INSTRUCTIONS_LOCAL", INSTRUCTIONS_LOCAL],
+  ["ORIENTATION", ORIENTATION],
+  ["playbook doc", PLAYBOOK_DOC],
+]) {
+  const hits = BANNED_AI_PHRASES.filter((re) => re.test(text)).map(String);
+  check(`${name} carries no banned AI phrase`, hits.length === 0, hits.join("; "));
+  check(`${name} is gateway-first by supported combination`,
+    /prefer the (Cloudgrid )?gateway[\s\S]{0,140}?(if|when|where) it supports the whole combination/.test(text));
+  check(`${name} says gateway customer keys are OpenAI embeddings only, grid-wide, with grid admin approval`,
+    /OpenAI embeddings only/.test(text) && /grid-wide/.test(text) &&
+    (name === "playbook doc" ? /explicit (grid admin )?approval/.test(text) : /grid admin approval/.test(text)));
+  if (name !== "playbook doc") {
+    // Short surfaces: the grid's embeddings key is not self-service, and the agent never sets it.
+    check(`${name} says a gateway customer key is not self-service and the agent never configures or changes it`,
+      /grid admin approval \(not self-service; never configure or change it yourself\)/.test(text));
+  }
+  check(`${name} offers a direct integration only where permitted, outside Cloudgrid AI metering`,
+    /direct provider (call|integration) where permitted/.test(text) && /Cloudgrid AI (token )?metering/.test(text) ||
+    /direct provider (call|integration) where permitted/.test(text) && /playbook doc|rule 13b/.test(text));
+  check(`${name} never silently drops, replaces or migrates a key`,
+    /[Nn]ever silently (drop|discard)/.test(text) && /migrate/.test(text));
+  check(`${name} never routes around a 429 limit`, /never route around a 429 limit/i.test(text));
+}
+check("playbook doc: both 429 limit codes are reported, with no change of path or credentials",
+  /429 `AI_TOKEN_CAP_EXCEEDED`[^\n]*Do not suggest switching credentials or a direct integration/.test(PLAYBOOK_DOC) &&
+  /429 `AI_BUDGET_EXCEEDED`[^\n]*Do not assume a customer key or a direct integration is authorized/.test(PLAYBOOK_DOC) &&
+  /A usage-limit refusal is never a reason to change the integration path or the keys/.test(PLAYBOOK_DOC));
+check("playbook doc: gateway customer keys are embeddings only; chat, generate and vision keys are not implied",
+  /only operation where customer credentials go through the gateway/.test(PLAYBOOK_DOC) &&
+  /gateway customer keys are not available for these operations/.test(PLAYBOOK_DOC));
+check("playbook doc: the grid's own embeddings key is grid-wide, admin-only and not self-service; an agent never changes it",
+  /only a grid admin can change it/.test(PLAYBOOK_DOC) && /not self-service today/.test(PLAYBOOK_DOC) &&
+  /an agent does not configure it/.test(PLAYBOOK_DOC) && /Never change grid-wide settings/.test(PLAYBOOK_DOC));
+check("playbook doc: the response categories stay distinct",
+  /BYO_KEY_MISSING/.test(PLAYBOOK_DOC) && /MISSING_IDENTITY/.test(PLAYBOOK_DOC) &&
+  /RATE_LIMITED/.test(PLAYBOOK_DOC) && /AI_UNAVAILABLE/.test(PLAYBOOK_DOC));
+check("playbook doc: the identity codes include 401 IDENTITY_INVALID, and AI_UNAVAILABLE covers any 5xx",
+  /401 `IDENTITY_INVALID`/.test(PLAYBOOK_DOC) && /503 or another 5xx `AI_UNAVAILABLE`/.test(PLAYBOOK_DOC) &&
+  /Treat any 5xx with that code as temporary/.test(PLAYBOOK_DOC));
+check("playbook doc uses the canonical credentials sentence",
+  /Customers may use their own provider credentials where supported and permitted/.test(PLAYBOOK_DOC));
+for (const [name, text] of [
+  ["INSTRUCTIONS_WEB", INSTRUCTIONS_WEB],
+  ["INSTRUCTIONS_LOCAL", INSTRUCTIONS_LOCAL],
+  ["ORIENTATION", ORIENTATION],
+  ["playbook doc", PLAYBOOK_DOC],
+]) {
+  check(`${name} points to the playbook rule 13b or holds it`, /rule 13b/.test(text));
+}
+for (const [name, text] of [
+  ["INSTRUCTIONS_WEB", INSTRUCTIONS_WEB],
+  ["INSTRUCTIONS_LOCAL", INSTRUCTIONS_LOCAL],
+  ["playbook doc", PLAYBOOK_DOC],
+]) {
+  // The recipe ships with a later SDK release: point at it without promising it is there now.
+  check(`${name} points at the selection recipe without promising it is installed`,
+    /grid recipes ai-integration-selection`?(, in SDK releases that include it| \(newer SDKs\))/.test(text));
+}
+
+// The hosted instructions name all six selection criteria (revision 2).
+check("INSTRUCTIONS_WEB names the six selection criteria",
+  /whole combination \(language, operation, provider, model, credential mode, configuration and authorization\)/.test(INSTRUCTIONS_WEB));
+
+// The plug-time key block (grid_plug refuses a page or file holding a key
+// shape) is served text too: it follows the same selection rule, carries no
+// banned AI phrase, and does not say runtime apps need the local edition.
+{
+  const msg = secretBlockMessage("an OpenAI API key", "inline `html`");
+  const hits = BANNED_AI_PHRASES.filter((re) => re.test(msg)).map(String);
+  check("secret block message carries no banned AI phrase", hits.length === 0, hits.join("; "));
+  check("secret block message does not say the hosted edition cannot build runtime apps",
+    contradictionHits(msg).length === 0 && !/local edition/.test(msg));
+  check("secret block message: managed AI where available, gateway customer keys for OpenAI embeddings only, grid-wide, with admin approval",
+    /managed AI \(needs: \{ ai: true \}, no key\) where available/.test(msg) &&
+    /only for OpenAI embeddings \(grid-wide, with a grid admin's approval\)/.test(msg));
+  check("secret block message: otherwise a direct call where permitted, key in a grid secret, never in code",
+    /call the provider directly where permitted, with the key in a grid secret/.test(msg) && /never in code/.test(msg));
+  clean("secret block message", msg);
+}
+
+// Revision 3: the grid AI provider setting has no public route, so no served
+// text names its internal route or field words. The words themselves stay out
+// of this public file: the list holds SHA-256 hashes of the lowercase tokens,
+// and the check hashes every token of the served text and looks it up. One
+// entry is a short field name that is also an everyday abbreviation in prose,
+// so it is listed in its code form (inside backticks) only.
+export const INTERNAL_TOKEN_HASHES = new Set([
+  "b64ede2211d6c77185a7d727f2fd0ae99372547a584990128a3377e085baae50",
+  "49fbf8e6e019232255518c80a35087c0169e7f37d88f161b8fa89071c8154c06",
+  "90be7456c3bf9ce8749446610752414154021a7d0cf0e005f18ad10a955c005d",
+  "ba6ff35dc04edcc6e9b0c1e45ca211d88172032ee3bff45f8cd977190b18120b",
+  "7b06d9f4dd09cbcd09a1e422d49fa428ef8ebbed4f29a9ce2463154a64e03887",
+  "1e76470d5d42a7083efc6e9f068c73d6a3eae0508a1af064c934695542fd1e6a",
+]);
+const sha256 = (s) => createHash("sha256").update(s).digest("hex");
+// Tokens at two grains: whole words with their hyphens (a path segment such as
+// "a-b" stays one token) and the hyphen parts, plus each adjacent pair of parts
+// re-joined, so "x-a-b" still yields "a-b". Underscores never split a token, so
+// an error code such as SOME_KEY_MISSING stays one token. Each inline code span
+// is also a token with its backticks ("`a`").
+export function servedTokens(text) {
+  const lower = String(text || "").toLowerCase();
+  const out = new Set();
+  for (const word of lower.split(/[^a-z0-9_-]+/)) {
+    if (!word) continue;
+    out.add(word);
+    const parts = word.split("-").filter(Boolean);
+    for (let i = 0; i < parts.length; i++) {
+      out.add(parts[i]);
+      if (i + 1 < parts.length) out.add(`${parts[i]}-${parts[i + 1]}`);
+    }
+  }
+  for (const m of lower.matchAll(/`([^`\n]+)`/g)) out.add(`\`${m[1]}\``);
+  return out;
+}
+export function internalTokenHits(text, hashes = INTERNAL_TOKEN_HASHES) {
+  return [...servedTokens(text)].filter((t) => hashes.has(sha256(t)));
+}
+{
+  // Self-test with harmless words (the real ones never appear here): the
+  // tokenizer and hash lookup must find a listed token inside a path, inside a
+  // longer hyphenated word and in backticks, and leave unlisted text alone.
+  const probe = new Set([sha256("alpha-beta"), sha256("gamma"), sha256("`delta`")]);
+  check("internal-token guard self-test flags a listed token in a path",
+    internalTokenHits("PUT /api/x/:slug/alpha-beta", probe).length > 0);
+  check("internal-token guard self-test flags a listed pair inside a longer hyphenated word",
+    internalTokenHits("see pre-alpha-beta-post", probe).length > 0);
+  check("internal-token guard self-test flags a listed token in backticks",
+    internalTokenHits("the `gamma` field", probe).length > 0);
+  check("internal-token guard self-test flags a code-form entry only in backticks",
+    internalTokenHits("the `delta` field", probe).length > 0 && internalTokenHits("a delta in prose", probe).length === 0);
+  check("internal-token guard self-test does not split underscores or match a prefix",
+    internalTokenHits("GAMMA_KEY_MISSING and gammas", probe).length === 0);
+  check("internal-token list holds only SHA-256 hashes",
+    [...INTERNAL_TOKEN_HASHES].every((h) => /^[0-9a-f]{64}$/.test(h)));
+}
+{
+  const surfaces = [
+    ["INSTRUCTIONS_WEB", INSTRUCTIONS_WEB],
+    ["INSTRUCTIONS_LOCAL", INSTRUCTIONS_LOCAL],
+    ["ORIENTATION", ORIENTATION],
+    ["playbook doc", PLAYBOOK_DOC],
+    ["secret block message", secretBlockMessage("an OpenAI API key", "inline `html`")],
+  ];
+  for (const doc of ["capability-map", "cloudgrid-yaml"]) surfaces.push([`corpus doc ${doc}`, fetchCorpus("doc", doc) || ""]);
+  for (const f of readdirSync(wfDir).filter((n) => n.endsWith(".md")).sort()) {
+    surfaces.push([`workflow ${f}`, readFileSync(new URL(f, wfDir), "utf-8")]);
+  }
+  for (const [name, text] of surfaces) {
+    const hits = internalTokenHits(text);
+    check(`${name} names no internal route or field word`, hits.length === 0,
+      hits.length ? `${hits.length} internal token(s) found; see INTERNAL_TOKEN_HASHES` : "");
+  }
 }
 
 // ── 4. grid_start's live text, both editions ────────────────────────────────
