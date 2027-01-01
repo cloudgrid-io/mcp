@@ -1152,7 +1152,7 @@ export async function runCollab(ctx, { entity_id, grid } = {}) {
   };
 }
 
-// ── grid_delete (hosted edition) — archive an inspiration via the API (#343) ──
+// ── grid_delete (hosted edition) — delete an inspiration via the API (#343) ──
 // The handler in register.js resolves auth + grid (via resolveGridOrAsk) before
 // calling this function, so token and grid are always present.
 export async function runDelete(ctx, { name, grid, confirm } = {}) {
@@ -1203,7 +1203,7 @@ export async function runDelete(ctx, { name, grid, confirm } = {}) {
     throw new Error(`Could not resolve entity id for '${name}'.`);
   }
 
-  // Archive the inspiration.
+  // Delete the inspiration.
   const deleteUrl = `${API_BASE}/api/v2/inspirations/${encodeURIComponent(entityId)}`;
   let delRes;
   try {

@@ -1,5 +1,5 @@
 // Offline unit test for the hosted grid_delete path (#343).
-// Mocks fetch and verifies runDelete resolves + archives an inspiration,
+// Mocks fetch and verifies runDelete resolves + deletes an inspiration,
 // rejects without confirm, and errors on lookup failure.
 // Run: node test/delete-hosted.test.mjs
 

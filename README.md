@@ -83,7 +83,7 @@ in again through Console SSO.
 | `grid_get_template` | corpus | Load a specific CloudGrid workflow, template, example, rule, troubleshooting note, or reference doc by kind and name:... |
 | `grid_report` | API | Report a genuine CloudGrid failure (a build, deploy, or platform call that failed unexpectedly) to the CloudGrid team... |
 | `grid_hello` | API | Create a minimal hello page and plug it into the user's grid, returning the live URL. |
-| `grid_delete` | `grid delete entity` | Archive a CloudGrid inspiration. |
+| `grid_delete` | `grid delete entity` | Delete a CloudGrid inspiration for good. |
 
 The direct-API tools call the platform without the CLI, so they also work in
 the web edition. `grid_login` writes the same `~/.cloudgrid/credentials` the
