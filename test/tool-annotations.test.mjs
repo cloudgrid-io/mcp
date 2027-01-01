@@ -55,7 +55,7 @@ export function annotationProblems(name, cfg) {
 // Reasons, for the reviewer notes:
 // - read-only: the tool changes nothing (lookups, status, source fetch).
 // - destructive: grid_plug can replace a live app in place; grid_visibility can
-//   narrow who reaches a live app; grid_delete archives one.
+//   narrow who reaches a live app; grid_delete deletes a page for good.
 // - closed world: grid_start and grid_get_template read only the bundled corpus
 //   and the session; every other tool calls the CloudGrid API, and what it
 //   publishes or reads can be public.

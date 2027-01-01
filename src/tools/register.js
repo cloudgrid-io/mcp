@@ -1329,7 +1329,7 @@ export function registerTools(server, ctx) {
     },
   );
 
-  // grid_delete (hosted edition) — archive an inspiration via the direct API
+  // grid_delete (hosted edition) — delete an inspiration via the direct API
   // (#343). The local edition has a CLI-wrapping version below the edition gate;
   // this direct-API version runs on web (hosted) where the CLI is unavailable.
   if (ctx.edition !== "local") {
@@ -1338,20 +1338,20 @@ export function registerTools(server, ctx) {
       {
         title: "Delete an inspiration",
         description:
-          "Archive a CloudGrid inspiration by slug. Destructive: requires `confirm: true`. " +
+          "Delete a CloudGrid inspiration for good, by slug: the page, its files and its versions. This can't be undone. Requires `confirm: true`. " +
           "If the user has more than one grid and `grid` is not given, it returns needs_grid with " +
           "the list and deletes nothing. Only works for inspirations (static pages); runtime apps and " +
           "agents are removed with `grid unplug --hard` from the CLI. Requires sign-in. Returns whether " +
-          "it was archived.",
+          "it was deleted.",
         inputSchema: {
           name: z.string().describe("Entity slug to delete (required)."),
           grid: z.string().optional().describe("Grid slug to delete from. Omitted for a user with several grids, the result lists them."),
           confirm: z.literal(true).describe("Set to true to confirm; the call is refused without it."),
         },
         outputSchema: {
-          deleted: z.boolean().describe("True when the entity was archived."),
-          entity_id: z.string().optional().describe("The archived entity's id."),
-          slug: z.string().optional().describe("The archived entity's slug."),
+          deleted: z.boolean().describe("True when the inspiration was deleted."),
+          entity_id: z.string().optional().describe("The deleted inspiration's id."),
+          slug: z.string().optional().describe("The deleted inspiration's slug."),
           grid: z.string().optional().describe("The grid the entity was deleted from."),
           needs_auth: z.boolean().optional().describe("True when the user is not signed in; nothing was done."),
           needs_grid: z.boolean().optional().describe("True when the user has several grids and none was given; the result lists them."),
@@ -1626,7 +1626,7 @@ export function registerTools(server, ctx) {
   regTool(
     "grid_delete",
     "Delete an entity",
-    "Archive a CloudGrid inspiration. Destructive. Wraps `grid delete entity`.",
+    "Delete a CloudGrid inspiration for good. This can't be undone. Wraps `grid delete entity`.",
     {
       name: z.string().describe("Entity slug to delete (required)."),
       confirm: z.literal(true).describe("Set to true to confirm; the call is refused without it."),
