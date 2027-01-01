@@ -118,7 +118,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@cloudgrid-io/ui": "0.49.0",
+    "@cloudgrid-io/ui": "0.88.0",
     "ajv": "8.20.0",
     "ajv-formats": "3.0.1",
     "esbuild": "^0.25.0"
