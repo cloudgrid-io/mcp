@@ -6,6 +6,7 @@ import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { readFileSync, existsSync, readdirSync, openSync, fstatSync, readSync, closeSync, constants as fsConstants } from "node:fs";
 import { basename, dirname, resolve, join, sep } from "node:path";
 import { tmpdir } from "node:os";
+import { randomUUID } from "node:crypto";
 import {
   API_BASE,
   MCP_VERSION,
@@ -2790,7 +2791,8 @@ async function authedApiCall(ctx, { method, pathName, body, verb, gridParam = "g
 // source's secrets/connection credentials — you set your own before plugging.
 // Plugging your copy creates/updates YOUR entity; the original is untouched.
 // Hits POST /api/v2/runtimes/:id/remix (the copy route). Mirrors the CLI's
-// `grid pickup`. To edit the ORIGINAL in place, that's grid_pull, not this.
+// `grid pickup`, including a new copy on each call (#554). To edit the ORIGINAL
+// in place, that's grid_pull, not this.
 export async function runPickup(ctx, { id, into_org_slug, name, source_version_id }) {
   const data = await authedApiCall(ctx, {
     method: "POST",
@@ -2799,6 +2801,9 @@ export async function runPickup(ctx, { id, into_org_slug, name, source_version_i
       ...(into_org_slug ? { into_org_slug } : {}),
       ...(name ? { name } : {}),
       ...(source_version_id ? { source_version_id } : {}),
+      // #554: one id per call, so each call makes a new copy. The server keeps one copy
+      // per id, so a repeat of this same request could never make two; as `grid pickup`.
+      copy_request_id: randomUUID(),
     },
     verb: "Pickup",
     // A fork's destination is chosen by the caller via into_org_slug, so a

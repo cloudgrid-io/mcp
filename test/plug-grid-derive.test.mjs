@@ -188,6 +188,23 @@ try {
     check("pickup: rewrites the header 400 (names into_org_slug, no 'header')", /into_org_slug/.test(e?.message ?? "") && !/header/i.test(e?.message ?? ""));
   }
 
+  // ── 4b. #554: every grid_pickup call sends a fresh copy_request_id ───────────
+  // The server makes one copy per id: a repeat of the same request (same id) gets
+  // the first copy back, a new call (new id) makes a new copy, as `grid pickup`.
+  {
+    installFetch([
+      { status: 201, body: { entity_id: "copy-1", name: "shop-2", grid_slug: "beta", forked_from: "ent-x" } },
+      { status: 201, body: { entity_id: "copy-2", name: "shop-3", grid_slug: "beta", forked_from: "ent-x" } },
+    ]);
+    await runPickup(makeCtx(), { id: "ent-x", into_org_slug: "beta" });
+    await runPickup(makeCtx(), { id: "ent-x", into_org_slug: "beta" });
+    restoreFetch();
+    const [first, second] = calls.map((c) => c.body?.copy_request_id);
+    check("pickup: sends a copy_request_id the server accepts (8 to 64 of A-Z a-z 0-9 _ -)", typeof first === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(first));
+    check("pickup: each call sends a new copy_request_id", typeof second === "string" && first !== second);
+    check("pickup: the other fields go as before", calls[0]?.body?.into_org_slug === "beta" && /\/api\/v2\/runtimes\/ent-x\/remix$/.test(calls[0]?.url ?? ""));
+  }
+
   // ── 5. rewriteGridHeaderError / isGridHeaderError units ─────────────────────
   check("isGridHeaderError: matches by code", isGridHeaderError("GRID_HEADER_REQUIRED", "anything") === true);
   check("isGridHeaderError: matches by message", isGridHeaderError(null, "Set the X-CloudGrid-Grid header") === true);
