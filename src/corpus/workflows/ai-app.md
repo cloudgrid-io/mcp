@@ -100,7 +100,9 @@ ai: true, database: true }`).
    });
    ```
    The SDK reads `RUNTIME_GATEWAY_URL` (injected by the grid) and the in-grid
-   identity automatically — **do NOT set an API key or reference the env var.**
+   identity automatically. **No key is needed for managed AI; do not reference
+   the env var.** Managed AI may not be available on every grid. Customers may
+   use their own provider credentials where supported and permitted.
    `chat` needs a `model`. It only works inside a deployed grid app (or under
    `grid dev`).
 4. **Persist the exchange to Mongo** — read `process.env.DATABASE_MONGODB_URL`

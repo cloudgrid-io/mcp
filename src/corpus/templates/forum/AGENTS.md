@@ -106,7 +106,7 @@ dev` and runtime.
   keys to whatever the provider SDK expects (see §4) and set the vault items with
   `grid secrets set` / the org vault — do not commit keys.
 - **AI (optional)** — if you add `needs: { ai: true }` (e.g. auto-moderation or
-  summarize-thread), the grid injects **`RUNTIME_GATEWAY_URL`**; call it via
+  summarize-thread), it records the use; every service gets **`RUNTIME_GATEWAY_URL`**; call it via
   `@cloudgrid-io/runtime`. Not required for the base forum.
 - **Reserved vars** you must NOT set yourself: `PORT`, `NODE_ENV`,
   `DATABASE_MONGODB_URL`, `MONGODB_URL`, `REDIS_URL`, `RUNTIME_GATEWAY_URL`,

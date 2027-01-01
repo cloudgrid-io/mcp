@@ -155,9 +155,9 @@ needs:
   queue: true                       # Redis for BullMQ etc. Injects QUEUE_REDIS_URL.
   pubsub: true                      # Redis pub/sub. Injects PUBSUB_REDIS_URL.
   vector: pgvector                  # pgvector. Injects VECTOR_PGVECTOR_URL. (#1545 shipped, verified live 2026-07-16.)
-  object_storage: true              # GATED (platform #1678) - rejected at plug-time; use disk: or a BYO bucket via secret.
+  # object_storage is not available yet: plug rejects it. Use disk: or your own bucket via a secret.
   disk: true                        # Persistent filesystem at /data. Injects DISK_PATH.
-  ai: true                          # AI Gateway access. Injects RUNTIME_GATEWAY_URL.
+  ai: true                          # Records AI use; does not grant access (managed AI may not be available on every grid).
 
 # ─── Inter-entity communication ────────────────────────────────────
 calls:                              # Entities this app calls (outbound grants).
@@ -180,6 +180,7 @@ connectors:
     target: org                     # 'system' or 'org' (your grid)
     channel: "#deploys"
 
+# hooks: and triggers: are accepted but not active yet: nothing is sent or delivered.
 hooks:                              # Outbound events. on ∈ release.published |
   - on: deploy.failed               #   deploy.failed | feedback.received | entity.created
     via: team-slack                 # Must match a connector id above.
@@ -269,7 +270,7 @@ services:
 | `calls` | string[] | — | Entities this app calls outbound. |
 | `callers` | object | — | Inbound caller policy. |
 | `vault` | map | — | `ENV_VAR: vault_item_key` mappings. |
-| `connectors` / `hooks` / `triggers` | array | — | Connector refs, outbound event hooks, inbound trigger webhooks. |
+| `connectors` / `hooks` / `triggers` | array | — | Connector refs, outbound event hooks, inbound trigger webhooks. `hooks:` and `triggers:` are accepted but not active yet: nothing is sent or delivered. |
 | `dev` | object | — | Local development config (`grid dev`). |
 | `agent` | object | — | Agent metadata (loosely typed: `purpose`, `schedule`, `trigger`). |
 | `auto_depends_on_private_requires` | boolean | `true` | Auto-inject private resources as service deps. |
@@ -406,9 +407,9 @@ service type.**
 | `queue` | Durable job queue substrate | `QUEUE_REDIS_URL` | Redis |
 | `pubsub` | Broadcast pub/sub | `PUBSUB_REDIS_URL` | Redis |
 | `vector` | Vector embeddings DB | `VECTOR_PGVECTOR_URL` (+legacy `PGVECTOR_URL`) | pgvector (Postgres) |
-| `object_storage` | Object/blob bucket - **GATED (#1678)**: rejected at plug-time, use `disk` or a BYO bucket via secret | `OBJECT_STORAGE_GCS_BUCKET`, `OBJECT_STORAGE_GCS_REGION` | GCS |
+| `object_storage` | Object/blob bucket (**GATED**): rejected at plug-time, use `disk` or a BYO bucket via secret | none (not provisioned) | none yet |
 | `disk` | Persistent filesystem mount | `DISK_PATH` | PVC |
-| `ai` | AI Gateway access | `RUNTIME_GATEWAY_URL` | CloudGrid AI Gateway |
+| `ai` | Records that the app uses AI. It does not grant access; managed AI may not be available on every grid | `RUNTIME_GATEWAY_URL` (in every service) | Cloudgrid AI Gateway |
 
 `cache`, `kv`, `queue`, `pubsub` all share one physical Redis but each gets a
 distinct env var. `cache` runs `allkeys-lru` eviction (derived data); the other
@@ -420,26 +421,49 @@ three run `noeviction` (durable data).
 needs:
   database: true                                # Grid decides tier
   database: pool                                # Shared Mongo (free)
-  database: dedicated                           # Entity-private Mongo
-  database: { tier: external, secret: MY_DB }   # Bring your own (value from vault)
+  # Your own database: not a needs: form. See "Your own database" below.
 
   cache: true                                   # Platform Redis
-  cache: { engine: external, secret: MY_REDIS } # Bring your own (same forms for kv/queue/pubsub)
+  cache: redis                                  # Platform Redis, engine named (same forms for kv/queue/pubsub)
 
   # vector - AVAILABLE (#1545 shipped, verified live 2026-07-16):
   vector: true                                  # Platform default engine
   vector: pgvector                              # pgvector explicitly
   vector: { engine: pgvector, dim: 1536 }       # With dimension hint
 
-  # object_storage - GATED (#1678), rejected at plug-time; use disk: or a BYO bucket:
-  object_storage: true                          # Default size (100MB)
-  object_storage: { size: 10Gi }                # Custom size
+  # object_storage: GATED, rejected at plug-time; use disk: or a BYO bucket via a secret.
 
   disk: true                                    # 50MB at /data
   disk: { size: 1Gi, mount: /var/data }         # Custom (forbidden mounts: /proc, /sys, /dev)
 
-  ai: true                                      # Enable AI Gateway (ai: false = disabled, default)
+  ai: true                                      # Records AI use; does not grant access (managed AI may not be available on every grid)
 ```
+
+### Your own database
+
+To use a database you already run (Postgres, MySQL, MongoDB, hosted anywhere),
+do not declare it under `needs:`. Put its connection string in an env var the
+app reads, then connect with the database's own driver:
+
+- an app secret: `grid secrets set MY_DB_URL=<connection-string>`, read as
+  `process.env.MY_DB_URL`; or
+- a grid vault item (`grid vault set MY_DB_URL`) mapped in `vault:`
+  (`vault: { MY_DB_URL: MY_DB_URL }`), read the same way.
+
+Pick a name that is not one the grid sets (`DATABASE_MONGODB_URL`,
+`MONGODB_URL`, `REDIS_URL`, the other injected names, or `CLOUDGRID_*`). The
+database must accept connections from the grid. A database that listens on a
+non-standard port may not be reachable from an app today. Your own Redis works
+the same way. `needs.database: dedicated` and
+`needs.database: { tier: external, secret: ... }` are rejected at plug.
+
+### AI: the runtime SDK and its recipes
+
+Call the AI gateway with `@cloudgrid-io/runtime` (`runtime.ai.chat`,
+`runtime.ai.embeddings`, and the rest). It reads `RUNTIME_GATEWAY_URL` and the
+app's in-grid identity itself, so the app sets no key. The package ships
+worked recipes: in a project that has it installed, `grid recipes` lists them
+and `grid recipes <name>` prints one.
 
 ### Injected environment variables
 
@@ -451,6 +475,7 @@ needs:
 | `APP_NAME` | Entity slug. |
 | `SERVICE_NAME` | Service name (the key under `services:`). |
 | `NODE_ENV` | `production` in deployed environments. |
+| `RUNTIME_GATEWAY_URL` | AI gateway address, in every service. `@cloudgrid-io/runtime` reads it; your code does not need to. |
 
 **Per `needs:` declaration:** as in the table above. Legacy aliases
 (`MONGODB_URL`, `REDIS_URL`, `PGVECTOR_URL`) are injected alongside the canonical
