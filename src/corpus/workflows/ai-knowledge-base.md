@@ -107,7 +107,7 @@ Generate the files under `services/web/` per the guide:
   `@cloudgrid-io/runtime` — the SDK reads `RUNTIME_GATEWAY_URL` itself, so there is
   no env var to read (and none to set).
 - **Ingest** (`POST /api/documents`): chunk the text (`lib/chunk.js`), `embed()`
-  the chunks via `runtime.ai.embeddings({ text })` (batch; `vec.values`), store one
+  the chunks via `runtime.ai.embeddings({ text })` (batch: an array of vectors, so map each to its `.values`), store one
   `chunks` doc per chunk with its `embedding` array, mark the `documents` doc
   `ready`.
 - **Retrieve** (`lib/retrieve.js`): embed the question, cosine-rank the Mongo

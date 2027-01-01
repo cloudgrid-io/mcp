@@ -7,12 +7,13 @@ shared across sessions.
 
 ## How the grid gives you AI + a database
 
-You do **not** set an API key or provision a database. In `cloudgrid.yaml` you
+Managed AI needs no key, and you do not provision a database. In `cloudgrid.yaml` you
 declare `needs: { ai: true, database: true }`, and the grid:
 
-- wires the **AI gateway** with the app's in-grid identity — `@cloudgrid-io/runtime`
-  reads the gateway URL from the injected `RUNTIME_GATEWAY_URL` itself, so there is
-  **no API key to set**; and
+- lets the app call the **AI gateway** with its in-grid identity: `@cloudgrid-io/runtime`
+  reads the gateway URL from the injected `RUNTIME_GATEWAY_URL` itself (every
+  service gets it; `ai: true` records the use), so there is **no API key to set**
+  (managed AI may not be available on every grid); and
 - provisions shared Mongo and injects the connection string as the
   **`DATABASE_MONGODB_URL`** environment variable (plus the legacy `MONGODB_URL`
   alias) — at dev-time (`grid dev`) and at runtime (after `grid plug`).
@@ -30,8 +31,16 @@ const { text: reply } = await runtime.ai.chat({
 
 `runtime.ai.chat` takes no key — the SDK reads `RUNTIME_GATEWAY_URL` (injected by
 the grid) and uses the in-grid identity, so it only works inside a deployed grid
-app (or under `grid dev`). Do **not** pass or set an API key, and never reference
-the env var yourself.
+app (or under `grid dev`). No key is needed for managed AI, and never reference
+the env var yourself. Managed AI may not be available on every grid. Customers
+may use their own provider credentials where supported and permitted; follow the
+AI selection rule in the `capability-map` reference. A 429 usage limit
+(`AI_BUDGET_EXCEEDED` or `AI_TOKEN_CAP_EXCEEDED`) is reported, not routed around.
+
+A failed call throws `GridAIError` (`status`, `code`). The chat route answers a
+429 (`RATE_LIMITED`) with 429 and a 5xx (`AI_UNAVAILABLE`) with 503, each with a
+short message, instead of an unhandled 500. For more patterns, `grid recipes` prints
+the SDK's worked examples (for example `grid recipes chat-with-memory`).
 
 ### The database
 
@@ -42,7 +51,7 @@ read fails `next build`, which imports the module for route analysis before the
 grid injects the var). Never hardcode a connection string; never commit a secret.
 
 > **Declare `needs: { ai: true, database: true }` (the canonical shape).** The
-> deployer wires the AI gateway and provisions Mongo, injecting
+> deployer provisions Mongo, injecting
 > `DATABASE_MONGODB_URL` (plus the legacy `MONGODB_URL` alias). `requires:` is
 > the deprecated v1 alias — don't author new yaml with it, and never set `needs:`
 > and `requires:` together (the validator rejects the combination).

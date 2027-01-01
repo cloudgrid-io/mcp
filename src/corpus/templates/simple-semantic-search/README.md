@@ -3,7 +3,8 @@
 Semantic search over a document in one node service, on the CloudGrid managed
 vector substrate. `needs: { vector: pgvector }` provisions pgvector and injects
 `VECTOR_PGVECTOR_URL`; `needs: { ai: true }` gives embeddings through
-`@cloudgrid-io/runtime` with no API key. On startup the service embeds
+`@cloudgrid-io/runtime` with no API key (managed AI, where available on the
+grid). On startup the service embeds
 `document.txt` (one vector per paragraph) into a `chunks` table sized from a
 probe embedding, then `POST /search` embeds the query and returns the nearest
 passages by cosine distance. `/health` returns 503 until the seed finishes, so

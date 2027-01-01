@@ -14,17 +14,23 @@ across sessions.
 2. **The AI call is zero-config — no API key.** `import { runtime } from
    "@cloudgrid-io/runtime"` then `runtime.ai.chat({ model, messages })`. The SDK
    reads the gateway URL from `RUNTIME_GATEWAY_URL` (injected by the grid) itself,
-   so it only works inside a deployed grid app (or under `grid dev`). Do NOT pass
-   or set an API key, and never reference the env var yourself. Chat expects a
-   `model` and returns `{ text }`.
+   so it only works inside an app on the grid (or under `grid dev`). No key is
+   needed for managed AI, and never reference the env var yourself. Managed AI may
+   not be available on every grid. Customers may use their own provider
+   credentials where supported and permitted; see the AI selection rule in the
+   `capability-map` reference. Chat expects a
+   `model` and returns `{ text }`. A failed call throws `GridAIError` with
+   `status` and `code`; the chat route answers 429 and 5xx with a clear message.
+   More patterns: `grid recipes` (for example `grid recipes chat-with-memory`).
 3. **Read the DB connection string LAZILY (inside the getter), never at module
    top level.** The grid injects it as `DATABASE_MONGODB_URL` (plus the legacy
    `MONGODB_URL` alias) at dev + runtime; the app reads
    `process.env.DATABASE_MONGODB_URL || process.env.MONGODB_URL` inside `getDb`.
    A top-level read fails `next build`. Never hardcode a connection string; never
    commit a secret.
-4. **Declare `needs: { ai: true, database: true }`.** The deployer wires the AI
-   gateway and provisions Mongo (injecting `DATABASE_MONGODB_URL` + legacy
+4. **Declare `needs: { ai: true, database: true }`.** `ai: true` records that
+   the app uses AI (it does not grant access to managed AI), and the
+   deployer provisions Mongo (injecting `DATABASE_MONGODB_URL` + legacy
    `MONGODB_URL`). `requires:` is the deprecated v1 alias; don't author new yaml
    with it, and never set `needs:` and `requires:` together (the validator
    rejects the combination).
@@ -121,16 +127,36 @@ export async function getDb() {
 //
 // The AI call uses @cloudgrid-io/runtime with ZERO config — no API key. The SDK
 // reads the gateway URL from RUNTIME_GATEWAY_URL (injected by the grid) itself,
-// so it only works inside a deployed grid app (or under `grid dev`). Do NOT set a
-// key or reference the env var yourself.
+// so it only works inside an app on the grid (or under `grid dev`). No key is
+// needed for managed AI; do not reference the env var yourself.
 import { NextResponse } from "next/server";
-import { runtime } from "@cloudgrid-io/runtime";
+import { runtime, GridAIError } from "@cloudgrid-io/runtime";
 import { getDb } from "../../../lib/db.js";
 
 export const dynamic = "force-dynamic";
 
 async function messages() {
   return (await getDb()).collection("messages");
+}
+
+// Turn a busy or unavailable AI gateway into a clear answer instead of an
+// unhandled 500. 429: RATE_LIMITED (or an AI usage limit was reached).
+// 5xx (503 or another 5xx): AI_UNAVAILABLE, temporary. Anything else is rethrown.
+function aiErrorResponse(err) {
+  if (!(err instanceof GridAIError)) return null;
+  if (err.status === 429) {
+    const error = err.code === "RATE_LIMITED"
+      ? "The AI is busy. Try again in a moment."
+      : "The AI usage limit was reached. Try again later.";
+    return NextResponse.json({ error, code: err.code }, { status: 429 });
+  }
+  if (err.status >= 500) {
+    return NextResponse.json(
+      { error: "The AI is unavailable right now. Try again shortly.", code: err.code },
+      { status: 503 },
+    );
+  }
+  return null;
 }
 
 // POST /api/chat — body { message: string }. Returns { reply: string }.
@@ -143,10 +169,18 @@ export async function POST(request) {
 
   // 1. Ask the grid AI gateway (zero-config in-grid identity — no key). Chat
   //    expects a model; it returns { text }.
-  const { text: reply } = await runtime.ai.chat({
-    model: "claude-haiku",
-    messages: [{ role: "user", content: text }],
-  });
+  //    A failed call throws GridAIError with the gateway's status and code.
+  let reply;
+  try {
+    ({ text: reply } = await runtime.ai.chat({
+      model: "claude-haiku",
+      messages: [{ role: "user", content: text }],
+    }));
+  } catch (err) {
+    const answer = aiErrorResponse(err);
+    if (answer) return answer;
+    throw err;
+  }
 
   // 2. Persist the exchange so the conversation survives refresh.
   const col = await messages();
@@ -225,6 +259,12 @@ export default function Chat({ initialHistory }) {
     if (res.ok) {
       const { reply } = await res.json();
       setHistory((p) => [...p, { id: `local-${Date.now()}-a`, role: "assistant", content: reply }]);
+    } else {
+      const { error } = await res.json().catch(() => ({}));
+      setHistory((p) => [
+        ...p,
+        { id: `local-${Date.now()}-e`, role: "assistant", content: error || "Something went wrong. Try again." },
+      ]);
     }
     setBusy(false);
   }

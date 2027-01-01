@@ -121,8 +121,8 @@ You never provision infra or set connection strings by hand. Declare intent in
   non-secret config only.
 
 - **AI (optional).** If you add AI (e.g. menu-copy generation, natural-language
-  booking parsing), declare `needs: { ai: true }` → the grid injects
-  **`RUNTIME_GATEWAY_URL`**; call it via `@cloudgrid-io/runtime`. Not required for the base
+  booking parsing), declare `needs: { ai: true }` (records the use; every
+  service gets **`RUNTIME_GATEWAY_URL`**); call it via `@cloudgrid-io/runtime`. Not required for the base
   blueprint.
 
 Reserved env var names you must NOT set: `PORT`, `APP_NAME`, `SERVICE_NAME`,

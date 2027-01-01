@@ -26,9 +26,10 @@ export default function Chat({ initialHistory }) {
       const { reply } = await res.json();
       setHistory((prev) => [...prev, { id: `local-${Date.now()}-a`, role: "assistant", content: reply }]);
     } else {
+      const { error } = await res.json().catch(() => ({}));
       setHistory((prev) => [
         ...prev,
-        { id: `local-${Date.now()}-e`, role: "assistant", content: "Something went wrong. Try again." },
+        { id: `local-${Date.now()}-e`, role: "assistant", content: error || "Something went wrong. Try again." },
       ]);
     }
     setBusy(false);

@@ -159,9 +159,9 @@ engine hint. Cron is NOT a need — it is a **service type** (`type: cron` with
 | `queue: true` | Redis durable job queue | `QUEUE_REDIS_URL` | Injects via `needs:` |
 | `pubsub: true` | Redis pub/sub broadcast | `PUBSUB_REDIS_URL` | Injects via `needs:` |
 | `vector: pgvector` | pgvector embeddings DB | `VECTOR_PGVECTOR_URL` (+legacy `PGVECTOR_URL`) | **Injects via `needs:`** (#1545 shipped, verified live 2026-07-16) |
-| `object_storage: true` | GCS bucket | `OBJECT_STORAGE_GCS_BUCKET`, `OBJECT_STORAGE_GCS_REGION` | **GATED (#1678)** - rejected at plug-time; use `disk` or a BYO bucket via secret |
+| `object_storage: true` | Object bucket (not provisioned) | none | **GATED**: rejected at plug-time; use `disk` or a BYO bucket via secret |
 | `disk: true` | Persistent filesystem at `/data` | `DISK_PATH` | Injects via `needs:` |
-| `ai: true` | AI Gateway access | `RUNTIME_GATEWAY_URL` | Injects via `needs:` |
+| `ai: true` | Records that the app uses the AI Gateway | `RUNTIME_GATEWAY_URL` is in every service, declared or not | Grants no access; managed AI may not be available on every grid. Call it with `@cloudgrid-io/runtime`; see "Which AI path" below |
 | `type: cron` (service) | Scheduled job (`schedule`, `timezone`) | — | Service type, not a need |
 
 ### Injection status
@@ -185,7 +185,30 @@ engine hint. Cron is NOT a need — it is a **service type** (`type: cron` with
 
 1. Read the request; match it against the workflow `when:` triggers above.
 2. Adopt that template's `needs:`. Persistence → `database` (`app-with-data` or
-   `api-service`); talks to an LLM → `ai: true` + `database` (`ai-app`); scheduled
+   `api-service`); talks to an LLM → `ai: true` + `database` (`ai-app`), calling
+   the gateway with the `@cloudgrid-io/runtime` SDK (no key; in a project that
+   has it installed, `grid recipes` prints worked examples). **Which AI path:**
+   prefer the Cloudgrid gateway when it supports the whole combination: runtime
+   language (Node.js only today), operation, provider, model, credential mode,
+   and the grid's configuration and authorization. With no customer key, suggest
+   managed AI (`needs: { ai: true }`); it may not be available on every grid.
+   Customer credentials through the gateway exist only for OpenAI embeddings.
+   Running embeddings on the grid's own OpenAI key is a grid-wide setting: it
+   changes embeddings for every app in the grid, and only a grid admin can
+   change it. The key is kept encrypted in the grid's vault and is never shown
+   back. It is not self-service today (no `grid` command, Console setting or
+   public API), so an agent does not configure it. If the grid already uses its
+   own key, embeddings go through the gateway on that key; otherwise explain
+   this, and offer managed AI or a direct integration where permitted.
+   For an unsupported combination (another language, a customer key for chat,
+   generate or vision, a model the gateway does not offer, image generation),
+   explain and offer a direct provider integration where permitted, with the key
+   in a grid secret (`grid secrets set NAME=value`) read at request time; it is
+   outside Cloudgrid AI token metering and AI usage analytics. Never silently
+   discard a customer key, swap in a Cloudgrid-funded key, or migrate an
+   existing integration. A 429 `AI_TOKEN_CAP_EXCEEDED` or `AI_BUDGET_EXCEEDED`
+   is reported, never routed around. Full decision table: the `build` skill, and
+   `grid recipes ai-integration-selection` in newer Runtime SDK releases. Scheduled
    work → a `type: cron` service (Python/Node, supported on 0.14.0). (Held for now:
    RAG's ideal `vector: pgvector` now works - #1545 shipped; the shipped
    templates still store embeddings in Mongo until they are updated.)
@@ -208,10 +231,13 @@ engine hint. Cron is NOT a need — it is a **service type** (`type: cron` with
 > would you like?
 
 Under the hood: **managed** is `needs: { database: true }` (grid provisions Mongo,
-injects `DATABASE_MONGODB_URL`); **bring-your-own** is
-`needs: { database: { tier: external, secret: MY_DB } }` plus
-`grid secrets set MY_DB=<connection-string>` (the connection string lives in env
-secrets, never committed).
+injects `DATABASE_MONGODB_URL`); **bring-your-own** is not a `needs:` form: store
+the connection string as an app secret (`grid secrets set MY_DB_URL=<connection-string>`)
+or a vault item mapped in `vault:`, and the app reads `process.env.MY_DB_URL` with
+the database's own driver (never committed). The database must accept
+connections from the grid. A database that listens on a non-standard port may
+not be reachable from an app today. `needs.database: dedicated` and
+`{ tier: external }` are rejected at plug.
 
 **"Can I run something on a schedule / every day?"**
 > Yes — add a `type: cron` service (`schedule` + `timezone`). Python and Node cron

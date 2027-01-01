@@ -105,8 +105,8 @@ dev-time (`grid dev`) and runtime (after `grid plug`).
   env vars directly (e.g. `CLERK_SECRET_KEY` /
   `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, or `AUTH0_SECRET` / `AUTH0_CLIENT_ID` /
   `AUTH0_CLIENT_SECRET`) — just keep the `vault:` map keys and the code in sync.
-- **AI (optional):** if you later add `needs: { ai: true }`, the grid injects
-  **`RUNTIME_GATEWAY_URL`** for use with `@cloudgrid-io/runtime` (e.g. drafting policy text
+- **AI (optional):** if you later add `needs: { ai: true }` (it records the use;
+  every service gets **`RUNTIME_GATEWAY_URL`**), call the gateway with `@cloudgrid-io/runtime` (e.g. drafting policy text
   or summarizing requests). Not required for the core portal.
 
 Non-secret config (log level, default PTO allotment) → `services.web.env` in the

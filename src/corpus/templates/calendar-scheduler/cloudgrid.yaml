@@ -76,10 +76,13 @@ name: my-calendar
 #
 needs:
   # database — MongoDB. Injects DATABASE_MONGODB_URL (+ legacy MONGODB_URL).
-  #   true | pool | dedicated | { tier: external, secret: MY_DB }
+  #   true | pool. Your own database: leave this off, put its connection
+  #   string in an app secret or a vault: entry, and read that env var.
+  #   The database must accept connections from the grid. One that listens on a
+  #   non-standard port may not be reachable from an app today.
   database: true
 #   # cache — Redis, LRU eviction (derived data). Injects CACHE_REDIS_URL (+ REDIS_URL).
-#   #   true | redis | { engine: external, secret: MY_REDIS_URL }
+#   #   true | redis. Your own Redis: an app secret, as for database.
 #   cache: true
 #   # kv — Redis, no eviction (durable: flags, idempotency). Injects KV_REDIS_URL.
 #   kv: true
@@ -90,13 +93,13 @@ needs:
 #   # vector — pgvector on Postgres. Injects VECTOR_PGVECTOR_URL (+ PGVECTOR_URL).
 #   #   true | pgvector | { engine: pgvector, dim: 1536 }
 #   vector: pgvector
-#   # object_storage — GCS bucket. Injects OBJECT_STORAGE_GCS_BUCKET, _GCS_REGION.
-#   #   true | { size: 10Gi }
-#   object_storage: true
+#   # object_storage: not available yet; plug rejects it. Use disk below.
 #   # disk — persistent FS mount (PVC). Injects DISK_PATH. Pins to 1 replica.
 #   #   true | { size: 1Gi, mount: /var/data }  (forbidden: /proc /sys /dev)
 #   disk: true
-#   # ai — AI Gateway via @cloudgrid-io/runtime. Injects RUNTIME_GATEWAY_URL. true | false.
+#   # ai: managed AI via @cloudgrid-io/runtime (no key; examples: `grid recipes`).
+#   # May not be available on every grid. ai: true records the use; it does
+#   # not grant access.
 #   ai: true
 
 
@@ -141,6 +144,8 @@ needs:
 #   - id: team-slack
 #     target: org                # 'system' | 'org' (your grid).
 #     channel: "#deploys"
+# hooks: and triggers: are accepted but not active yet: nothing is sent or
+# delivered.
 # hooks:
 #   - on: deploy.failed          # release.published | deploy.failed | feedback.received | entity.created
 #     via: team-slack
@@ -166,6 +171,8 @@ needs:
 # ─── AGENT METADATA ────────────────────────────────────────────────────────
 
 # An agent is an app with kind: agent (above) and an agent: block.
+# The agent: fields are accepted but not active yet: schedule: runs nothing.
+# To run on a schedule, add a service with type: cron.
 # agent:
 #   purpose: Sync customer data from external CRM every night
 #   schedule: "0 2 * * *"

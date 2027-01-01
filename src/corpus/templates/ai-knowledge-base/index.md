@@ -57,8 +57,10 @@ needs:
 
 > **Capability:** `needs: { database: true }` → the deployer provisions Mongo and
 > injects `DATABASE_MONGODB_URL` (plus legacy `MONGODB_URL`). `needs: { ai: true }`
-> → injects `RUNTIME_GATEWAY_URL`; `@cloudgrid-io/runtime` routes embeddings + chat through
-> it with no API key to manage. `needs: { vector: pgvector }` (injects
+> records that the app uses AI; it does not grant access (managed AI may not be
+> available on every grid).
+> `@cloudgrid-io/runtime` routes embeddings + chat through it with no API key to
+> manage, and `grid recipes` prints its worked examples. `needs: { vector: pgvector }` (injects
 > `VECTOR_PGVECTOR_URL`) is available (#1545 shipped) but not declared here —
 > this blueprint uses Mongo embeddings. See the capability-map for the full
 > injection table.

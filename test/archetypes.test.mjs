@@ -183,14 +183,18 @@ async function fetchResolves(kind, name) {
     .split("\n")
     .some((l) => !l.trim().startsWith("#") && /^\s*vector:/.test(l));
   check(`${name} yaml does NOT declare active needs: vector (blocked #1545)`, !activeVector);
-  check(`${name} yaml does NOT declare a cron service (blocked #1543)`, !/type:\s*cron/.test(yaml));
+  // The reference comments name `type: cron`, so only uncommented lines count.
+  const activeCron = yaml
+    .split("\n")
+    .some((l) => !l.trim().startsWith("#") && /type:\s*cron/.test(l.split(" #")[0]));
+  check(`${name} yaml does NOT declare a cron service (blocked #1543)`, !activeCron);
 
   const pkg = read(dir + "services/web/package.json");
   check(`${name} package.json depends on @cloudgrid-io/runtime (^1.0.3)`, /@cloudgrid-io\/runtime/.test(pkg) && !/@cloudgrid-io\/ai\b/.test(pkg));
   check(`${name} package.json depends on next + mongodb`, /"next"/.test(pkg) && /"mongodb"/.test(pkg));
 
   const route = read(dir + "services/web/app/api/chat/route.js");
-  check(`${name} route imports runtime from @cloudgrid-io/runtime`, /import\s*\{\s*runtime\s*\}\s*from\s*["']@cloudgrid-io\/runtime["']/.test(route));
+  check(`${name} route imports runtime from @cloudgrid-io/runtime`, /import\s*\{\s*runtime\s*(,[^}]*)?\}\s*from\s*["']@cloudgrid-io\/runtime["']/.test(route));
   check(`${name} route does NOT read the gateway env var (SDK auto-reads RUNTIME_GATEWAY_URL)`, !/process\.env\.\w*GATEWAY\w*/.test(route) && !/createClient/.test(route));
   check(`${name} route calls runtime.ai.chat({ ... })`, /runtime\.ai\.chat\(\s*\{/.test(route));
   check(`${name} route passes a model to chat`, /model:\s*["']claude-haiku["']/.test(route));
